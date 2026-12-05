@@ -53,6 +53,15 @@ test.describe('hub smoke', () => {
     expect(errors).toEqual([])
   })
 
+  test('serves the favicon from a project deep link', async ({ page }) => {
+    await page.goto(`${BASE}/ghfs-test/project-a/1`)
+
+    const href = await page.locator('link[rel="icon"]').evaluate((link: HTMLLinkElement) => link.href)
+    const favicon = await page.request.get(href)
+    await expect(favicon).toBeOK()
+    expect(favicon.headers()['content-type']).toContain('image/svg+xml')
+  })
+
   test('legacy /hub* URLs redirect to new paths', async ({ page }) => {
     const errors = captureErrors(page)
     await page.goto(`${BASE}/hub`)
