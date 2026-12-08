@@ -30,6 +30,31 @@ describe('sync-repository-provider', () => {
     expect([...result.allOpenNumbers ?? []]).toEqual([1, 2])
   })
 
+  it('also lists items closed since the cursor when closed sync is disabled', async () => {
+    const paginateItems = vi.fn(async function* ({ state }: { state: string }) {
+      if (state === 'open')
+        yield [createItem(1, 'issue')]
+      else
+        yield [{ ...createItem(2, 'issue'), state: 'closed' as const }]
+    })
+
+    const context = createContext({ paginateItems })
+
+    const result = await fetchIssueCandidatesByPagination(context, '2026-01-01T00:00:00.000Z')
+
+    expect(paginateItems).toHaveBeenCalledWith({
+      state: 'open',
+      since: '2026-01-01T00:00:00.000Z',
+    })
+    expect(paginateItems).toHaveBeenCalledWith({
+      state: 'closed',
+      since: '2026-01-01T00:00:00.000Z',
+    })
+    expect(result.issues.map(item => [item.number, item.state])).toEqual([[1, 'open'], [2, 'closed']])
+    expect(result.scanned).toBe(2)
+    expect(result.allOpenNumbers).toBeUndefined()
+  })
+
   it('uses all-state pagination when closed sync is enabled', async () => {
     const paginateItems = vi.fn(async function* () {
       yield [createItem(1, 'issue')]
