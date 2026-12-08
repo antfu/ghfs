@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EditorOptionsPayload } from '#ghfs/rpc-types'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onClickOutside } from '@vueuse/core'
 import { useActiveProjectId, useAppState } from '../../composables/useAppState'
 import { useRpc } from '../../composables/useRpc'
@@ -91,21 +91,13 @@ async function toggle() {
 function onMenuKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
+    event.stopPropagation()
     close()
-    return
-  }
-  if (event.key === 'ArrowDown' || event.key === 'j') {
-    event.preventDefault()
-    highlightedIndex.value = (highlightedIndex.value + 1) % rows.value.length
-    return
-  }
-  if (event.key === 'ArrowUp' || event.key === 'k') {
-    event.preventDefault()
-    highlightedIndex.value = (highlightedIndex.value - 1 + rows.value.length) % rows.value.length
     return
   }
   if (event.key === 'Enter' || event.key === ' ') {
     event.preventDefault()
+    event.stopPropagation()
     const command = rows.value[highlightedIndex.value]
     if (command !== undefined)
       pick(command)
@@ -116,6 +108,32 @@ onMounted(() => {
   onClickOutside(root, () => {
     open.value = false
   })
+})
+
+// The document keydown handler scrolls the detail view on arrow keys. While
+// the menu is open those keys move the highlight instead, so they are taken
+// here, in the capture phase, before that handler sees them.
+function onMenuKeyCapture(event: KeyboardEvent) {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'j' && event.key !== 'k')
+    return
+  event.preventDefault()
+  event.stopPropagation()
+  const count = rows.value.length
+  if (!count)
+    return
+  const delta = event.key === 'ArrowDown' || event.key === 'j' ? 1 : -1
+  highlightedIndex.value = (highlightedIndex.value + delta + count) % count
+}
+
+watch(open, (isOpen) => {
+  if (isOpen)
+    document.addEventListener('keydown', onMenuKeyCapture, true)
+  else
+    document.removeEventListener('keydown', onMenuKeyCapture, true)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('keydown', onMenuKeyCapture, true)
 })
 </script>
 
