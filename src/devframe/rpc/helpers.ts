@@ -3,9 +3,7 @@ import type { SyncSummary } from '../../sync/contracts'
 import type { ExecutionResult } from '../../types/execution'
 import type { ProjectContext, ProjectRegistry } from '../project-context'
 import type { ProjectInitialPayload, ProjectSummary } from './types'
-import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
-import process from 'node:process'
 import { isAbsolute, join, resolve } from 'pathe'
 import { resolveAiSettings } from '../../ai/runtime'
 import { executePendingChanges } from '../../execute'
@@ -21,6 +19,7 @@ import { isCreatedToday } from '../../sync/activity'
 import { getEffectiveUpdatedAt } from '../../sync/effective-updated'
 import { loadRepoSnapshot } from '../../sync/repo-snapshot'
 import { loadSyncState } from '../../sync/state'
+import { launchEditor } from '../../utils/editor'
 
 /** Process-wide lock for `triggerSync`: prevents concurrent sync per project. */
 export const syncRunning = new Set<string>()
@@ -207,16 +206,7 @@ export async function getPullPatch(ctx: ProjectContext, number: number): Promise
 
 export async function openInEditor(ctx: ProjectContext, filePath: string): Promise<void> {
   const absolute = isAbsolute(filePath) ? filePath : resolve(ctx.storageDirAbsolute, filePath)
-  const editor = process.env.EDITOR || process.env.VISUAL || 'code'
-  return new Promise<void>((resolvePromise, rejectPromise) => {
-    const child = spawn(editor, [absolute], {
-      stdio: 'ignore',
-      detached: true,
-    })
-    child.on('error', rejectPromise)
-    child.unref()
-    resolvePromise()
-  })
+  await launchEditor(absolute)
 }
 
 async function runSyncWithReporter(ctx: ProjectContext, options: SyncTriggerOptions): Promise<SyncSummary> {

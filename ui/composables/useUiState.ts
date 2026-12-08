@@ -31,6 +31,7 @@ function ensureSaver(): () => void {
       todos: uiState.todos ? [...uiState.todos] : undefined,
       ignored: uiState.ignored ? [...uiState.ignored] : undefined,
       seenHistory: uiState.seenHistory ? { ...uiState.seenHistory } : undefined,
+      editor: uiState.editor,
     }).catch((error) => {
       diagnostics.GHFS0900({ detail: String((error as Error)?.message ?? error), cause: error })
     })
@@ -75,6 +76,9 @@ export function useUiState() {
     uiState.ignored = Array.isArray(next?.ignored) ? [...next.ignored] : undefined
     uiState.seenHistory = next?.seenHistory && typeof next.seenHistory === 'object'
       ? { ...next.seenHistory }
+      : undefined
+    uiState.editor = typeof next?.editor === 'string' && next.editor.trim()
+      ? next.editor.trim()
       : undefined
     hydrated = true
   }
@@ -212,6 +216,14 @@ export function useUiState() {
     ensureSaver()()
   }
 
+  function setEditor(command: string | undefined): void {
+    const normalized = typeof command === 'string' && command.trim() ? command.trim() : undefined
+    if (uiState.editor === normalized)
+      return
+    uiState.editor = normalized
+    ensureSaver()()
+  }
+
   function getSeenEntry(key: string): SeenEntry | undefined {
     return uiState.seenHistory?.[key]
   }
@@ -251,5 +263,6 @@ export function useUiState() {
     removeIgnored,
     getSeenEntry,
     markSeen,
+    setEditor,
   }
 }
