@@ -38,6 +38,11 @@ export interface UiState {
   /** Issue/PR numbers hidden from list views via cards mode "mark as ignore". */
   ignored?: number[]
   /**
+   * CLI command of the editor chosen in the UI (`zed`, `code`, …). Unset means
+   * ghfs picks one from the environment or the editor that is running.
+   */
+  editor?: string
+  /**
    * Map of `${projectId}#${number}` → last-view record. `lastSeenAt` is the
    * wall-clock timestamp the user last had the item open; activity newer
    * than this is treated as unseen by the pile filter, the row gray-out
@@ -77,6 +82,13 @@ function normalizePrTab(value: unknown): PrTabId | undefined {
   if (value === 'conversation' || value === 'commits' || value === 'changes')
     return value
   return undefined
+}
+
+function normalizeEditor(value: unknown): string | undefined {
+  if (typeof value !== 'string')
+    return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
 }
 
 function normalizeSeenHistory(value: unknown): Record<string, SeenEntry> | undefined {
@@ -138,6 +150,7 @@ export async function loadUiState(storageDirAbsolute: string): Promise<UiState> 
       todos: normalizeNumberArray(parsed.todos),
       ignored: normalizeNumberArray(parsed.ignored),
       seenHistory: normalizeSeenHistory(parsed.seenHistory),
+      editor: normalizeEditor(parsed.editor),
     }
   }
   catch {
@@ -177,6 +190,7 @@ export async function saveUiState(storageDirAbsolute: string, state: UiState): P
   const todos = normalizeNumberArray(state.todos)
   const ignored = normalizeNumberArray(state.ignored)
   const seenHistory = normalizeSeenHistory(state.seenHistory)
+  const editor = normalizeEditor(state.editor)
   const clean: UiState = {
     drafts: { ...state.drafts },
     ...(state.listPaneSize != null ? { listPaneSize: state.listPaneSize } : {}),
@@ -188,6 +202,7 @@ export async function saveUiState(storageDirAbsolute: string, state: UiState): P
     ...(todos ? { todos } : {}),
     ...(ignored ? { ignored } : {}),
     ...(seenHistory ? { seenHistory } : {}),
+    ...(editor ? { editor } : {}),
   }
   await writeFile(
     join(storageDirAbsolute, UI_STATE_FILE),

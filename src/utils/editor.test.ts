@@ -60,7 +60,7 @@ describe('resolveEditorCommand', () => {
       runningProcesses: ['/sbin/launchd', '/Applications/Cursor.app/Contents/MacOS/Cursor'],
       findExecutable: only('cursor', 'code'),
     })
-    expect(result).toEqual({ command: '/usr/bin/cursor', args: [] })
+    expect(result).toEqual({ command: '/usr/bin/cursor', args: [], id: 'grok-build' })
   })
 
   it('prefers the running editor over an installed one', () => {
@@ -69,7 +69,7 @@ describe('resolveEditorCommand', () => {
       runningProcesses: ['/Applications/Visual Studio Code.app/Contents/MacOS/Electron'],
       findExecutable: only('zed', 'code'),
     })
-    expect(result).toEqual({ command: '/usr/bin/code', args: [] })
+    expect(result).toEqual({ command: '/usr/bin/code', args: [], id: 'code' })
   })
 
   it('uses the editor already running in preference order', () => {
@@ -78,7 +78,7 @@ describe('resolveEditorCommand', () => {
       runningProcesses: ['/Applications/Zed.app/Contents/MacOS/zed', '/Applications/Visual Studio Code.app/Contents/MacOS/Electron'],
       findExecutable: only('zed', 'code'),
     })
-    expect(result).toEqual({ command: '/usr/bin/zed', args: [] })
+    expect(result).toEqual({ command: '/usr/bin/zed', args: [], id: 'zed' })
   })
 
   it('skips a running editor whose CLI is not installed', () => {
@@ -87,7 +87,7 @@ describe('resolveEditorCommand', () => {
       runningProcesses: ['/Applications/Zed.app/Contents/MacOS/zed'],
       findExecutable: only('code'),
     })
-    expect(result).toEqual({ command: '/usr/bin/code', args: [] })
+    expect(result).toEqual({ command: '/usr/bin/code', args: [], id: 'code' })
   })
 
   it('falls back to the first installed editor', () => {
@@ -96,7 +96,7 @@ describe('resolveEditorCommand', () => {
       runningProcesses: ['/sbin/launchd'],
       findExecutable: only('cursor', 'code'),
     })
-    expect(result).toEqual({ command: '/usr/bin/code', args: [] })
+    expect(result).toEqual({ command: '/usr/bin/code', args: [], id: 'code' })
   })
 
   it('returns null when no editor is available', () => {
@@ -110,7 +110,7 @@ describe('resolveEditorCommand', () => {
       findExecutable: only('cursor', 'nvim'),
       preferred: 'cursor',
     })
-    expect(result).toEqual({ command: '/usr/bin/cursor', args: [] })
+    expect(result).toEqual({ command: '/usr/bin/cursor', args: [], id: 'grok-build' })
   })
 
   it('falls back when the picked editor is gone', () => {
@@ -137,7 +137,7 @@ describe('resolveEditorCommand', () => {
       env: {},
       runningProcesses: ['/Applications/Cursor.app/Contents/MacOS/Cursor'],
       findExecutable,
-    })).toEqual({ command: bundle, args: [] })
+    })).toEqual({ command: bundle, args: [], id: 'grok-build' })
     expect(resolveEditorById('grok-build', { findExecutable })).toEqual({ command: bundle, args: [] })
     expect(resolveEditorById('missing-editor', { findExecutable })).toBeNull()
   })
@@ -146,7 +146,7 @@ describe('resolveEditorCommand', () => {
     const bundle = '/Applications/Cursor.app/Contents/Resources/app/bin/grok-build'
     const findExecutable = (command: string) => command === bundle ? bundle : null
     expect(resolveEditorCommand({ env: {}, runningProcesses: [], findExecutable, preferred: 'grok-build' }))
-      .toEqual({ command: bundle, args: [] })
+      .toEqual({ command: bundle, args: [], id: 'grok-build' })
   })
 })
 

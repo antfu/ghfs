@@ -425,6 +425,25 @@ export function createAppCommands(): Command[] {
       run: triggerSync,
     },
     {
+      id: 'project.open-in-editor',
+      title: 'Open project in editor',
+      category: 'Action',
+      icon: 'i-ph-code-duotone',
+      keybindings: ['e'],
+      when: '!hubHome && hasActiveProjectId',
+      run: async () => {
+        const id = activeId.value
+        if (!id)
+          return
+        try {
+          await rpc.$call('ghfs:open-project-in-editor', id, ui.uiState.editor)
+        }
+        catch (error) {
+          state.value.setError(`Open in editor failed: ${(error as Error).message}`)
+        }
+      },
+    },
+    {
       id: 'view.graph',
       title: 'Toggle graph view',
       category: 'Navigate',

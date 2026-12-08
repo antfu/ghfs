@@ -9,6 +9,8 @@ export interface EditorCommand {
   command: string
   /** Arguments that precede the file path. */
   args: string[]
+  /** Canonical editor id (`zed`, `grok-build`), when the command is a known editor. */
+  id?: string
 }
 
 /**
@@ -57,7 +59,7 @@ const KNOWN_EDITORS: KnownEditor[] = [
 ]
 
 /** The env var that pins the editor, if one is set. */
-export function findEditorEnv(env: Record<string, string | undefined> = process.env): { name: string, value: string } | null {
+function findEditorEnv(env: Record<string, string | undefined> = process.env): { name: string, value: string } | null {
   for (const name of EDITOR_ENV_VARS) {
     const value = env[name]?.trim()
     if (value)
@@ -250,7 +252,7 @@ export function resolveEditorCommand(options: ResolveEditorOptions = {}): Editor
     const known = findKnownEditor(preferred)
     const executable = known ? resolveEditorExecutable(known, find) : find(preferred)
     if (executable)
-      return { command: executable, args: [] }
+      return { command: executable, args: [], id: known?.command ?? preferred }
   }
 
   const envEditor = findEditorEnv(env)
@@ -267,7 +269,7 @@ export function resolveEditorCommand(options: ResolveEditorOptions = {}): Editor
   for (const editor of ordered) {
     const executable = resolveEditorExecutable(editor, find)
     if (executable)
-      return { command: executable, args: [] }
+      return { command: executable, args: [], id: editor.command }
   }
   return null
 }

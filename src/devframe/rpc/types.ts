@@ -9,10 +9,21 @@ import type { SyncProgressSnapshot, SyncStage, SyncSummary } from '../../sync/co
 import type { ExecutionResult } from '../../types/execution'
 import type { IssueStateReason, ProviderReviewDecision, ReactionTarget } from '../../types/provider'
 import type { SyncState } from '../../types/sync-state'
+import type { EditorOption } from '../../utils/editor'
 import type { ReactionContent } from '../../utils/reactions'
 import type { CredentialsPatch, CredentialsView } from './credentials'
 
 export type { ActivityResult, CommentTemplate, CredentialsPatch, CredentialsView, DuplicateDetectionRun, LabelSuggestionRun, RepoTemplate, RepoTemplatesCache }
+
+export type { EditorOption }
+
+export interface EditorOptionsPayload {
+  editors: EditorOption[]
+  /** Command picked in the UI, `null` when the choice is automatic. */
+  preferred: string | null
+  /** Editor id the current choice resolves to (`zed`, `grok-build`). */
+  resolved: string | null
+}
 
 export type SuggestLabelsOptions = Pick<RunLabelSuggestionOptions, 'numbers' | 'all' | 'threshold'>
 
@@ -222,6 +233,8 @@ export interface GhfsServerFunctions {
   'ghfs:find-duplicates': (projectId: string) => Promise<DuplicateDetectionRun>
   'ghfs:check-remote': (projectId: string) => Promise<RemoteStatus>
   'ghfs:open-in-editor': (projectId: string, filePath: string) => Promise<void>
+  'ghfs:open-project-in-editor': (projectId: string, command?: string) => Promise<void>
+  'ghfs:editor-options': (projectId: string) => Promise<EditorOptionsPayload>
   'ghfs:open-folder': (projectId: string) => Promise<void>
   'ghfs:save-ui-state': (projectId: string, state: UiState) => Promise<void>
   'ghfs:get-pull-patch': (projectId: string, number: number) => Promise<string | null>
