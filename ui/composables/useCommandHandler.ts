@@ -1,4 +1,6 @@
 import { useEventListener } from '@vueuse/core'
+import { resolveSequence } from '../../src/utils/chord-hint'
+import type { SequenceBinding } from '../../src/utils/chord-hint'
 import { chordToken, eventToToken, parseBinding } from '../utils/parseKey'
 import { diagnostics } from '../utils/logger'
 import { useCommandPalette } from './useCommandPalette'
@@ -53,6 +55,7 @@ export function useCommandHandler(): void {
       return
 
     const bindings = getCompiledKeybindings()
+    // SAFETY: WhenContext extends Record<string, unknown>; whenexpr wants the index signature.
     const ctx = ctxRef.value as unknown as Record<string, unknown>
 
     // Build matchable bindings (parse on the fly; the keybinding count is
@@ -67,50 +70,94 @@ export function useCommandHandler(): void {
 
     // Modifier combos: single-shot match, no buffer involvement.
     if (hasModifier) {
+      resetChord()
       for (const m of matchables) {
         if (!m.hasModifier) continue
         if (m.tokens.length !== 1) continue
         if (m.tokens[0] !== eventToken) continue
         if (!evalWhen(m.whenNode, ctx)) continue
         event.preventDefault()
-        buffer.length = 0
         invoke(m.command)
         return
       }
       return
     }
 
-    // Plain-key path: tail-match buffer (carried over from the legacy handler).
+    // A key that begins a longer sequence is held (`g` then `v`)
+    // instead of firing the shorter binding immediately.
     buffer.push(eventToken)
     if (buffer.length > 8)
       buffer.shift()
     if (bufferTimer)
       clearTimeout(bufferTimer)
-    bufferTimer = setTimeout(() => { buffer.length = 0 }, 800)
 
-    // Longest-sequence-first match.
-    const sorted = matchables
-      .filter(m => !m.hasModifier)
-      .sort((a, b) => b.tokens.length - a.tokens.length)
+    const sequences = plainSequences()
+    let resolution = resolveSequence(buffer, sequences)
 
-    for (const m of sorted) {
-      if (!tailMatches(buffer, m.tokens)) continue
-      if (!evalWhen(m.whenNode, ctx)) continue
-      event.preventDefault()
+    if (resolution.type === 'miss' && buffer.length > 1) {
+      const last = buffer.at(-1)
       buffer.length = 0
-      invoke(m.command)
+      if (last !== undefined)
+        buffer.push(last)
+      resolution = resolveSequence(buffer, sequences)
+    }
+
+    if (resolution.type === 'run') {
+      event.preventDefault()
+      const cmd = commandFor(resolution.id)
+      resetChord()
+      if (cmd)
+        invoke(cmd)
       return
     }
-  })
-}
 
-function tailMatches(buffer: string[], tokens: string[]): boolean {
-  if (tokens.length > buffer.length) return false
-  const start = buffer.length - tokens.length
-  for (let i = 0; i < tokens.length; i++) {
-    if (buffer[start + i] !== tokens[i]) return false
+    if (resolution.type === 'hold') {
+      event.preventDefault()
+      const pending = [...buffer]
+      bufferTimer = setTimeout(() => {
+        resetChord()
+        const finished = resolveSequence(pending, plainSequences(), { finish: true })
+        if (finished.type !== 'run')
+          return
+        const cmd = commandFor(finished.id)
+        if (cmd)
+          invoke(cmd)
+      }, 800)
+      return
+    }
+
+    bufferTimer = setTimeout(() => { buffer.length = 0 }, 800)
+  })
+
+  function plainSequences(): SequenceBinding[] {
+    // SAFETY: WhenContext extends Record<string, unknown>; whenexpr wants the index signature.
+    const whenCtx = ctxRef.value as unknown as Record<string, unknown>
+    const out: SequenceBinding[] = []
+    for (const kb of getCompiledKeybindings()) {
+      const chords = parseBinding(kb.key)
+      if (chords.some(chord => chord.modifiers.some(mod => mod !== 'shift')))
+        continue
+      const tokens = chords.map(chordToken)
+      if (tokens.some(token => token === ''))
+        continue
+      if (!evalWhen(kb.whenNode, whenCtx))
+        continue
+      out.push({ id: kb.command.id, tokens })
+    }
+    return out
   }
-  return true
+
+  function commandFor(id: string): { id: string, run: () => void | Promise<void> } | undefined {
+    return getCompiledKeybindings().find(kb => kb.command.id === id)?.command
+  }
+
+  function resetChord(): void {
+    buffer.length = 0
+    if (bufferTimer) {
+      clearTimeout(bufferTimer)
+      bufferTimer = null
+    }
+  }
 }
 
 function invoke(cmd: { id: string, run: () => void | Promise<void> }): void {
