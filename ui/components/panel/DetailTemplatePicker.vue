@@ -225,6 +225,7 @@ defineExpose({
     :triggers="[]"
     :placement="'top-start'"
     :auto-hide="!externalFocus"
+    no-auto-focus
     class="block"
     @apply-show="onShow"
     @apply-hide="onHide"

@@ -69,6 +69,20 @@ test.describe('ui mode smoke', () => {
     expect(errors).toEqual([])
   })
 
+  test('Cmd+. opens saved replies from the comment composer', async ({ page }) => {
+    const errors = captureErrors(page)
+    await page.goto(`${BASE}/1`)
+    const composer = page.locator('[data-shortcut="comment-draft"]')
+    await composer.press('ControlOrMeta+Period')
+    await expect(page.getByTestId('comment-template-item').first()).toBeVisible()
+    await expect(page.getByTestId('comment-template-search')).toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await expect(composer).toHaveValue(/\S/)
+    await composer.clear()
+    expect(errors).toEqual([])
+  })
+
   test('Cmd+K opens the command palette and filters by query', async ({ page }) => {
     const errors = captureErrors(page)
     await page.goto(`${BASE}/`)

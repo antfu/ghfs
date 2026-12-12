@@ -158,8 +158,18 @@ function insertTemplate(text: string) {
 }
 
 function onTextareaKeydown(event: KeyboardEvent) {
-  // Forward navigation keys to the picker when slash mode is active.
-  if (!slashActive.value || !templatePicker.value)
+  if (event.isComposing)
+    return
+
+  if (event.key === '.' && event.metaKey !== event.ctrlKey && !event.altKey && !event.shiftKey) {
+    event.preventDefault()
+    event.stopPropagation()
+    templatePickerOpen.value = true
+    return
+  }
+
+  // Slash mode and the Cards dialog can keep focus in the textarea.
+  if (!templatePickerOpen.value || !templatePicker.value)
     return
   if (event.key === 'ArrowDown') {
     event.preventDefault()
@@ -183,7 +193,7 @@ function onTextareaKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
-    endSlash()
+    templatePicker.value.close()
   }
 }
 
@@ -432,8 +442,6 @@ defineExpose({ startEditing, focus })
         @keydown.ctrl.enter.exact.prevent.stop="submitComment"
         @keydown.meta.shift.enter.prevent.stop="closeWithComment"
         @keydown.ctrl.shift.enter.prevent.stop="closeWithComment"
-        @keydown.meta.period.exact.prevent.stop="templatePickerOpen = true"
-        @keydown.ctrl.period.exact.prevent.stop="templatePickerOpen = true"
       />
       <UiWithCommand
         command="comment.focus"
