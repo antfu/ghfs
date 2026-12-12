@@ -377,6 +377,7 @@ defineExpose({ startEditing, focus })
     :external-focus="slashActive"
     @pick="insertTemplate"
     @cancel="onTemplatePickerCancel"
+    @focus-composer="focus"
   >
     <div
       class="border border-base rounded-lg bg-base transition"

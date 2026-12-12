@@ -24,6 +24,8 @@ const emit = defineEmits<{
   pick: [body: string]
   /** Fired when the popup closes without a selection. */
   cancel: []
+  /** The Cards dialog can keep focus outside the teleported search field. */
+  focusComposer: []
 }>()
 
 interface Entry {
@@ -55,7 +57,7 @@ const repoProject = computed(() => {
 const repoTemplates = computed<RepoTemplate[]>(() => state.payload.value?.repoTemplates?.templates ?? [])
 const hubTemplates = computed<CommentTemplate[]>(() => hub.commentTemplates.value)
 
-const searchField = ref<{ focus: () => void } | null>(null)
+const searchField = ref<InstanceType<typeof UiSearchField> | null>(null)
 const listRef = ref<HTMLElement | null>(null)
 const repoReady = ref(false)
 const loading = computed(() => !repoReady.value || !hub.templatesHydrated.value)
@@ -135,8 +137,11 @@ watch(open, async (shown, _, onCleanup) => {
 
 async function onShow() {
   await nextTick()
-  if (open.value && !props.externalFocus)
-    searchField.value?.focus()
+  if (!open.value || props.externalFocus)
+    return
+  searchField.value?.focus()
+  if (document.activeElement !== searchField.value?.inputRef)
+    emit('focusComposer')
 }
 
 watch(filtered, () => {
