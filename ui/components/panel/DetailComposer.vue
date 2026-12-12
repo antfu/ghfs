@@ -57,12 +57,7 @@ const editingCommentId = ref<string | null>(null)
 const editingDraft = ref('')
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const templatePickerOpen = ref(false)
-const templatePicker = ref<{
-  next: () => void
-  prev: () => void
-  confirm: () => boolean
-  close: () => void
-} | null>(null)
+const templatePicker = ref<InstanceType<typeof PanelDetailTemplatePicker> | null>(null)
 
 const templateContext = computed(() => ({
   author: item.value?.author ?? null,
@@ -157,34 +152,10 @@ function insertTemplate(text: string) {
   el.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-function onTextareaKeydown(event: KeyboardEvent) {
-  // Forward navigation keys to the picker when slash mode is active.
-  if (!slashActive.value || !templatePicker.value)
-    return
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    event.stopPropagation()
-    templatePicker.value.next()
-    return
-  }
-  if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    event.stopPropagation()
-    templatePicker.value.prev()
-    return
-  }
-  if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
-    if (templatePicker.value.confirm()) {
-      event.preventDefault()
-      event.stopPropagation()
-    }
-    return
-  }
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    endSlash()
-  }
+function onPickerKeydown(event: KeyboardEvent) {
+  // Slash mode and the Cards dialog can keep focus outside the popup.
+  if (templatePickerOpen.value)
+    templatePicker.value?.onKeydown(event)
 }
 
 function onTemplatePickerCancel() {
@@ -406,6 +377,7 @@ defineExpose({ startEditing, focus })
     :external-focus="slashActive"
     @pick="insertTemplate"
     @cancel="onTemplatePickerCancel"
+    @focus-composer="focus"
   >
     <div
       class="border border-base rounded-lg bg-base transition"
@@ -427,13 +399,11 @@ defineExpose({ startEditing, focus })
         @keyup.arrow-up="onTextareaSelectionChange"
         @keyup.arrow-down="onTextareaSelectionChange"
         @click="onTextareaSelectionChange"
-        @keydown="onTextareaKeydown"
+        @keydown="onPickerKeydown"
         @keydown.meta.enter.exact.prevent.stop="submitComment"
         @keydown.ctrl.enter.exact.prevent.stop="submitComment"
         @keydown.meta.shift.enter.prevent.stop="closeWithComment"
         @keydown.ctrl.shift.enter.prevent.stop="closeWithComment"
-        @keydown.meta.period.exact.prevent.stop="templatePickerOpen = true"
-        @keydown.ctrl.period.exact.prevent.stop="templatePickerOpen = true"
       />
       <UiWithCommand
         command="comment.focus"
@@ -441,20 +411,22 @@ defineExpose({ startEditing, focus })
         class="absolute bottom-2 right-2 pointer-events-none peer-focus:op0 transition-opacity"
       />
     </div>
-    <div class="flex items-center gap-2 px-2 py-1.5 border-t border-base">
+    <div class="flex flex-wrap items-center gap-2 px-2 py-1.5 border-t border-base">
       <button
         type="button"
         class="inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs color-muted hover:color-active hover:bg-active focus-visible:bg-active focus-visible:color-active outline-none transition"
         :class="{ 'bg-active color-active': templatePickerOpen }"
         :aria-haspopup="true"
         :aria-expanded="templatePickerOpen"
-        aria-label="Insert saved reply (⌘.)"
+        aria-label="Insert saved reply"
+        data-shortcut="saved-replies"
         data-testid="comment-template-trigger"
-        title="Insert saved reply (⌘.)"
+        @keydown="onPickerKeydown"
         @click="templatePickerOpen = !templatePickerOpen"
       >
         <span class="i-ph-chat-circle-text-duotone text-base" />
         <span>Saved replies</span>
+        <UiKbd command="comment.saved-replies" />
       </button>
       <span v-if="editingCommentId" class="text-xs color-muted">Editing a queued comment</span>
       <div class="flex-1" />

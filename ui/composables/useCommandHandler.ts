@@ -28,6 +28,8 @@ export function useCommandHandler(): void {
   let bufferTimer: ReturnType<typeof setTimeout> | null = null
 
   useEventListener(document, 'keydown', (event: KeyboardEvent) => {
+    if (event.isComposing)
+      return
     const inputTarget = isInputTarget(event.target)
     const hasModifier = event.ctrlKey || event.metaKey || event.altKey
     if (inputTarget && event.key === 'Escape') {
