@@ -90,6 +90,7 @@ async function setupHubFixtures(): Promise<void> {
     executeMd: '',
     executeYml: '[]\n',
   })
+  await writeRepoReplies(join(hubDir, 'project-a'))
 
   await buildRepoFixture({
     cwd: join(hubDir, 'project-b'),
@@ -107,6 +108,7 @@ async function setupHubFixtures(): Promise<void> {
   await buildRepoFixture({
     cwd: join(altDir, 'project-c'),
     repo: 'ghfs-test/project-c',
+    syncedAt: '2025-12-01T00:00:00.000Z',
     items: [
       { number: 1, kind: 'issue', title: 'Alt hub project C issue' },
     ],

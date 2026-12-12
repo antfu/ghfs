@@ -310,6 +310,7 @@ async function doDismiss() {
 
     <CardsCommentDialog
       v-if="currentCard"
+      :key="currentCard.projectId"
       v-model:open="cards.commentDialogOpen.value"
       :project-id="currentCard.projectId"
       :item-number="currentCard.number"
