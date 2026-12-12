@@ -7,9 +7,10 @@ const sourceShortcuts = ref<string[]>([])
 
 export function useCommandPalette() {
   function open() {
-    // Capture the active dialog before the palette takes focus and hides its siblings.
-    const source = document.activeElement?.closest('[role="dialog"], [role="alertdialog"]') ?? document
-    sourceShortcuts.value = Array.from(source.querySelectorAll<HTMLElement>('[data-shortcut]'), el => el.dataset.shortcut!)
+    // Capture reachable targets before the palette itself hides its siblings.
+    sourceShortcuts.value = Array.from(document.querySelectorAll<HTMLElement>('[data-shortcut]'))
+      .filter(el => !el.closest('[aria-hidden="true"], [inert]'))
+      .map(el => el.dataset.shortcut!)
     query.value = ''
     selectedIndex.value = 0
     paletteOpen.value = true
