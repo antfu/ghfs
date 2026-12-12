@@ -535,7 +535,7 @@ export function createAppCommands(): Command[] {
       title: 'Insert saved reply',
       category: 'Item',
       icon: 'i-ph-chat-circle-text-duotone',
-      when: 'hasCommentComposer',
+      when: 'hasCommentComposer && !anyOverlayOpen',
       keybindings: [
         { key: 'mod+.', when: 'commentFocused' },
         { key: isMac() ? 'ctrl+.' : 'meta+.', when: 'commentFocused' },

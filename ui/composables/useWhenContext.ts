@@ -104,14 +104,13 @@ export function useWhenContext(): ComputedRef<WhenContext> {
     const hubExecuteAllConfirmOpen = hubUi.executeAllConfirmOpen.value
     const onRecent = route.path === '/recent'
     const onCardsPage = route.path === '/cards'
-    const onGraphPage = route.path === '/graph' || route.path.endsWith('/graph')
-    const hubHome = hubMode && route.path === '/'
     const cardsAdvancing = cards.advancing.value
     const cardsCommentDialogOpen = cards.commentDialogOpen.value
+    const hasComposer = onCardsPage ? cardsCommentDialogOpen && !!cardItem : !!selectedItem
     return {
       route: route.path,
       hubMode,
-      hubHome,
+      hubHome: hubMode && route.path === '/',
       hasActiveItem: !!item,
       activeItemKind: (item?.kind as WhenContext['activeItemKind']) ?? null,
       activeItemState: (item?.state as WhenContext['activeItemState']) ?? null,
@@ -122,7 +121,7 @@ export function useWhenContext(): ComputedRef<WhenContext> {
       hasToken: state.value.payload.value?.repo.hasToken ?? false,
       hasAi: state.value.payload.value?.repo.hasAi ?? false,
       suggestingLabels: suggestingLabels.value,
-      onGraphPage,
+      onGraphPage: route.path === '/graph' || route.path.endsWith('/graph'),
       findingDuplicates: findingDuplicates.value,
       hasSyncableProjects: hub.visibleProjects.value.some(p => p.hasToken),
       syncing: state.value.syncing.value,
@@ -131,9 +130,7 @@ export function useWhenContext(): ComputedRef<WhenContext> {
       online: online.value,
       queueUpCount: upCount.value,
       inputFocused: inputFocused.value,
-      hasCommentComposer: onCardsPage
-        ? cardsCommentDialogOpen && !!cardItem
-        : !!selectedItem && !hubHome && !onGraphPage && route.path !== '/todo',
+      hasCommentComposer: hasComposer && (!palette.paletteOpen.value || palette.sourceShortcuts.value.includes('comment-draft')),
       commentFocused: commentFocused.value,
       paletteOpen: palette.paletteOpen.value,
       helpOpen,

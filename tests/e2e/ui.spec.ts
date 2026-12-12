@@ -143,6 +143,18 @@ test.describe('ui mode smoke', () => {
     expect(errors).toEqual([])
   })
 
+  test('saved replies stay out of the palette while Settings covers the composer', async ({ page }) => {
+    const errors = captureErrors(page)
+    await page.goto(`${BASE}/1`)
+    await expect(page.locator('[data-shortcut="comment-draft"]')).toBeVisible()
+    await page.getByTestId('navbar-settings').click()
+    await expect(page.getByTestId('settings-tab-keys')).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.getByTestId('command-palette-input').fill('Insert saved reply')
+    await expect(page.getByTestId('command-palette-row-comment.saved-replies')).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+
   test('Cmd+K opens the command palette and filters by query', async ({ page }) => {
     const errors = captureErrors(page)
     await page.goto(`${BASE}/`)
