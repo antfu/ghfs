@@ -57,6 +57,8 @@ const hubTemplates = computed<CommentTemplate[]>(() => hub.commentTemplates.valu
 
 const searchField = ref<{ focus: () => void } | null>(null)
 const listRef = ref<HTMLElement | null>(null)
+const repoReady = ref(false)
+const loading = computed(() => !repoReady.value || !hub.templatesHydrated.value)
 const internalSearch = ref('')
 const highlightedIndex = ref(0)
 const scopeFilter = ref<ScopeFilter>('all')
@@ -101,30 +103,40 @@ const filtered = computed<Entry[]>(() => {
   )
 })
 
-async function onShow() {
+// Floating Vue can keep the previous list mounted until the next apply-show.
+// Reset before the composer can forward keys to that list.
+watch(open, async (shown, _, onCleanup) => {
+  repoReady.value = false
+  if (!shown)
+    return
   internalSearch.value = ''
   scopeFilter.value = 'all'
   highlightedIndex.value = 0
   if (!hub.templatesHydrated.value)
     void hub.loadCommentTemplates()
   // Fetch latest repo templates if we don't have them yet (file added after initial payload).
-  if (effectiveProjectId.value && state.payload.value && state.payload.value.repoTemplates?.templates.length === 0 && state.payload.value.repoTemplates.mtimeMs === null) {
+  const repo = state.payload.value?.repoTemplates
+  if (effectiveProjectId.value && repo?.templates.length === 0 && repo.mtimeMs === null) {
+    let stale = false
+    onCleanup(() => { stale = true })
     try {
       const next = await useRpc().$call('ghfs:repo-templates', effectiveProjectId.value)
-      state.patchRepoTemplates(next)
+      if (!stale)
+        state.patchRepoTemplates(next)
     }
     catch {
       // ignore
     }
+    if (stale)
+      return
   }
-  await nextTick()
-  if (!props.externalFocus)
-    searchField.value?.focus()
-}
+  repoReady.value = true
+})
 
-function onHide() {
-  // Reset highlight so the next open starts fresh.
-  highlightedIndex.value = 0
+async function onShow() {
+  await nextTick()
+  if (open.value && !props.externalFocus)
+    searchField.value?.focus()
 }
 
 watch(filtered, () => {
@@ -168,30 +180,43 @@ function close() {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+    return
+
+  // Keep fast key presses away from the dialog actions while the picker opens.
+  // In slash mode, Enter still inserts a newline when confirm() has no match.
+  if ((!listRef.value || loading.value) && (event.key === 'Tab' || (event.key === 'Enter' && !props.externalFocus))) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
   if (event.key === 'Escape') {
-    event.preventDefault()
     close()
-    return
   }
-  if (event.key === 'ArrowDown' || (event.key === 'j' && !isTypingInSearch(event))) {
-    event.preventDefault()
+  else if (event.key === 'ArrowDown' || (event.key === 'j' && !typing)) {
     next()
-    return
   }
-  if (event.key === 'ArrowUp' || (event.key === 'k' && !isTypingInSearch(event))) {
-    event.preventDefault()
+  else if (event.key === 'ArrowUp' || (event.key === 'k' && !typing)) {
     prev()
+  }
+  else if (event.key === 'Tab') {
+    // With one source, keep Enter in the picker instead of moving to a dialog action.
+    if (showScopeChips.value)
+      cycleScope(1)
+  }
+  else if (event.key === 'Enter') {
+    if (!confirm())
+      return
+  }
+  else {
     return
   }
-  if ((event.key === 'Tab' && !event.shiftKey) && showScopeChips.value) {
-    event.preventDefault()
-    cycleScope(1)
-    return
-  }
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    confirm()
-  }
+
+  // The global Tab handler blurs inputs even if the default action is canceled.
+  event.preventDefault()
+  event.stopPropagation()
 }
 
 function cycleScope(direction: 1 | -1) {
@@ -200,22 +225,7 @@ function cycleScope(direction: 1 | -1) {
   scopeFilter.value = order[(idx + direction + order.length) % order.length]!
 }
 
-function isTypingInSearch(event: KeyboardEvent): boolean {
-  return (event.target as HTMLElement)?.tagName === 'INPUT'
-}
-
-defineExpose({
-  toggle() {
-    open.value = !open.value
-  },
-  openPicker() {
-    open.value = true
-  },
-  next,
-  prev,
-  confirm,
-  close,
-})
+defineExpose({ onKeydown })
 </script>
 
 <template>
@@ -228,7 +238,6 @@ defineExpose({
     no-auto-focus
     class="block"
     @apply-show="onShow"
-    @apply-hide="onHide"
   >
     <slot />
 
@@ -236,6 +245,7 @@ defineExpose({
       <div
         class="w-[min(32rem,92vw)] flex flex-col"
         data-testid="comment-template-menu"
+        :aria-busy="loading"
         @keydown="onKeydown"
       >
         <!-- Search (hidden when slash-mode external query controls it) -->

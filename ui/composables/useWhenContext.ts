@@ -37,6 +37,8 @@ export interface WhenContext extends Record<string, unknown> {
   online: boolean
   queueUpCount: number
   inputFocused: boolean
+  hasCommentComposer: boolean
+  commentFocused: boolean
   paletteOpen: boolean
   helpOpen: boolean
   labelEditorOpen: boolean
@@ -53,6 +55,7 @@ export interface WhenContext extends Record<string, unknown> {
   onCardsPage: boolean
   cardsHasPile: boolean
   cardsHasCurrent: boolean
+  cardsCanComment: boolean
   cardsAdvancing: boolean
   cardsCanClose: boolean
   cardsIsTodo: boolean
@@ -76,6 +79,7 @@ export function useWhenContext(): ComputedRef<WhenContext> {
   const { upCount } = useQueue()
   const { totalCount: hubQueueTotal } = useHubQueue()
   const inputFocused = useInputFocus()
+  const commentFocused = useInputFocus('comment-draft')
   const palette = useCommandPalette()
   const cards = useCardsMode()
   const { online } = useOnlineState()
@@ -84,18 +88,12 @@ export function useWhenContext(): ComputedRef<WhenContext> {
 
   return computed<WhenContext>(() => {
     const num = state.value.selectedNumber.value
-    let item = num == null
+    const selectedItem = num == null
       ? null
       : state.value.payload.value?.syncState.items[String(num)]?.data.item ?? null
-    // On the cards page the "active item" is the current card. Resolve it so
-    // shortcuts that read the active item (g/J/K/etc.) keep working.
-    if (!item) {
-      const card = cards.currentCard.value
-      if (card) {
-        const cardState = useAppState(card.projectId)
-        item = cardState.payload.value?.syncState.items[String(card.number)]?.data.item ?? null
-      }
-    }
+    const card = cards.currentCard.value
+    const cardItem = card && useAppState(card.projectId).payload.value?.syncState.items[String(card.number)]?.data.item
+    const item = selectedItem ?? cardItem
     const hubMode = hub.capabilities.value?.mode === 'hub'
     const helpOpen = ui.helpOpen.value
     const labelEditorOpen = ui.labelEditorOpen.value
@@ -106,12 +104,14 @@ export function useWhenContext(): ComputedRef<WhenContext> {
     const hubExecuteAllConfirmOpen = hubUi.executeAllConfirmOpen.value
     const onRecent = route.path === '/recent'
     const onCardsPage = route.path === '/cards'
+    const onGraphPage = route.path === '/graph' || route.path.endsWith('/graph')
+    const hubHome = hubMode && route.path === '/'
     const cardsAdvancing = cards.advancing.value
     const cardsCommentDialogOpen = cards.commentDialogOpen.value
     return {
       route: route.path,
       hubMode,
-      hubHome: hubMode && route.path === '/',
+      hubHome,
       hasActiveItem: !!item,
       activeItemKind: (item?.kind as WhenContext['activeItemKind']) ?? null,
       activeItemState: (item?.state as WhenContext['activeItemState']) ?? null,
@@ -122,7 +122,7 @@ export function useWhenContext(): ComputedRef<WhenContext> {
       hasToken: state.value.payload.value?.repo.hasToken ?? false,
       hasAi: state.value.payload.value?.repo.hasAi ?? false,
       suggestingLabels: suggestingLabels.value,
-      onGraphPage: route.path === '/graph' || route.path.endsWith('/graph'),
+      onGraphPage,
       findingDuplicates: findingDuplicates.value,
       hasSyncableProjects: hub.visibleProjects.value.some(p => p.hasToken),
       syncing: state.value.syncing.value,
@@ -131,6 +131,10 @@ export function useWhenContext(): ComputedRef<WhenContext> {
       online: online.value,
       queueUpCount: upCount.value,
       inputFocused: inputFocused.value,
+      hasCommentComposer: onCardsPage
+        ? cardsCommentDialogOpen && !!cardItem
+        : !!selectedItem && !hubHome && !onGraphPage && route.path !== '/todo',
+      commentFocused: commentFocused.value,
       paletteOpen: palette.paletteOpen.value,
       helpOpen,
       labelEditorOpen,
@@ -153,7 +157,8 @@ export function useWhenContext(): ComputedRef<WhenContext> {
         || hubExecuteAllConfirmOpen,
       onCardsPage,
       cardsHasPile: cards.total.value > 0,
-      cardsHasCurrent: Boolean(cards.currentCard.value),
+      cardsHasCurrent: Boolean(card),
+      cardsCanComment: Boolean(cardItem),
       cardsAdvancing,
       cardsCanClose: cards.currentCanClose.value,
       cardsIsTodo: cards.currentIsTodo.value,

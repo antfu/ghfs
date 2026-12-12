@@ -1,4 +1,4 @@
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'pathe'
 import { buildRepoFixture } from './build-fixture'
@@ -55,6 +55,16 @@ async function setupSingleFixture(): Promise<void> {
     executeMd: '# example queue file\n',
     executeYml: '[]\n',
   })
+  await writeRepoReplies(dir)
+}
+
+async function writeRepoReplies(dir: string) {
+  await mkdir(join(dir, '.github'), { recursive: true })
+  await writeFile(join(dir, '.github', 'replies.yml'), `- title: Welcome
+  body: "Welcome to {{title}}!"
+- title: Follow up
+  body: "Please update #{{number}}."
+`)
 }
 
 async function setupHubFixtures(): Promise<void> {
@@ -112,6 +122,7 @@ async function setupHubFixtures(): Promise<void> {
     homeDir: join(hubDir, '_home'),
     config: {
       roots: [hubDir, altDir],
+      commentTemplates: [{ title: 'Thanks', body: 'Thanks, {{author}}!' }],
       enabledProjects: [
         { path: join(hubDir, 'project-a') },
         { path: join(hubDir, 'project-b') },
