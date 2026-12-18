@@ -57,24 +57,14 @@ watch(() => props.projectId, (id) => {
 // request restored from `/:number` on top of the default issue tab. Kept until
 // the list catches up, so the tab can follow instead of closing the details.
 const pendingNumber = ref<number | null>(null)
-watch(
-  () => state.selectedNumber.value,
-  (number) => {
-    pendingNumber.value = number != null && !filteredItems.value.some(it => it.number === number)
-      ? number
-      : null
-  },
-  { immediate: true },
-)
 
-watch(filteredItems, (entries) => {
-  const number = state.selectedNumber.value
-  if (number == null)
-    return
+function resolveSelection(number: number, entries: ListItem[]) {
   if (entries.some(e => e.number === number)) {
     pendingNumber.value = null
     return
   }
+  if (!hasPayload.value)
+    return
   const item = allItems.value.find(it => it.number === number)
   const pending = pendingNumber.value === number
   pendingNumber.value = null
@@ -83,6 +73,27 @@ watch(filteredItems, (entries) => {
     return
   }
   state.selectItem(null)
+}
+
+watch(
+  () => state.selectedNumber.value,
+  (number) => {
+    if (number == null) {
+      pendingNumber.value = null
+      return
+    }
+    pendingNumber.value = filteredItems.value.some(it => it.number === number)
+      ? null
+      : number
+    resolveSelection(number, filteredItems.value)
+  },
+  { immediate: true },
+)
+
+watch(filteredItems, (entries) => {
+  const number = state.selectedNumber.value
+  if (number != null)
+    resolveSelection(number, entries)
 }, { flush: 'post' })
 
 function onSelect(item: ListItem) {
