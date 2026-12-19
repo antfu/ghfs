@@ -152,6 +152,26 @@ test.describe('ui mode smoke', () => {
     expect(errors).toEqual([])
   })
 
+  test('direct /cards reload shows the active project queue in single-project mode', async ({ page }) => {
+    const errors = captureErrors(page)
+    await page.goto(`${BASE}/1`)
+    const composer = page.locator('[data-shortcut="comment-draft"]')
+    await composer.fill('Queued from issue')
+    await composer.press('ControlOrMeta+Enter')
+    await expect(page.getByTestId('queue-badge')).toHaveText('1')
+
+    await page.goto(`${BASE}/cards`)
+    const queueToggle = page.getByTestId('cards-queue-toggle')
+    await expect(queueToggle).toContainText('1')
+    await queueToggle.click()
+    const panel = page.getByTestId('queue-panel')
+    await expect(panel.getByTestId('queue-entry')).toHaveCount(1)
+    await expect(panel).toContainText('Queued from issue')
+    await panel.getByTestId('queue-entry-remove').click()
+    await expect(panel).toContainText('No operations queued')
+    expect(errors).toEqual([])
+  })
+
   test('Cmd+K opens the command palette and filters by query', async ({ page }) => {
     const errors = captureErrors(page)
     await page.goto(`${BASE}/`)

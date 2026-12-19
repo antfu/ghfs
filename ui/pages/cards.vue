@@ -10,7 +10,7 @@ import DisplayProjectIcon from '../components/display/ProjectIcon.vue'
 import PanelQueue from '../components/panel/Queue.vue'
 import UiIconButton from '../components/ui/IconButton.vue'
 import UiWithCommand from '../components/ui/WithCommand.vue'
-import { useAppState } from '../composables/useAppState'
+import { useActiveProjectId, useAppState } from '../composables/useAppState'
 import { useCardsMode } from '../composables/useCardsMode'
 import { useCurrentUser } from '../composables/useCurrentUser'
 import { useHubQueue } from '../composables/useHubQueue'
@@ -30,6 +30,16 @@ const cards = useCardsMode()
 const ui = useUiState()
 const hub = useHubState()
 const hubUi = useHubUiState()
+const isHubMode = computed(() => hub.capabilities.value?.mode === 'hub')
+
+// In single-project mode, bind the project synchronously before useAppState()
+// and useQueue() resolve their buckets. This matches the other single-project
+// views and keeps direct /cards reloads off the shared `__default__` bucket.
+const activeProjectId = useActiveProjectId()
+const singleProjectId = hub.projects.value[0]?.id
+if (!isHubMode.value && singleProjectId)
+  activeProjectId.value = singleProjectId
+
 const state = useAppState()
 const isDark = useDark()
 const { upCount } = useQueue()
@@ -37,7 +47,11 @@ const { totalCount: hubQueueTotal } = useHubQueue()
 const { currentUser } = useCurrentUser()
 const { ensureLoaded } = useProjectPayload()
 
-const isHubMode = computed(() => hub.capabilities.value?.mode === 'hub')
+// A direct reload lands here without the project view having fetched its
+// initial payload, so load the active project bucket ourselves.
+if (!isHubMode.value && singleProjectId)
+  ensureLoaded(singleProjectId)
+
 const queueBadge = computed(() => (isHubMode.value ? hubQueueTotal.value : upCount.value))
 
 const currentCard = cards.currentCard
