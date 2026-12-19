@@ -73,24 +73,25 @@ const pendingInitialOptions = ref<Partial<PileOptions> | null>(null)
 let sharedHandle: SharedState<CardsSharedState> | null = null
 let sharedHandlePromise: Promise<SharedState<CardsSharedState>> | null = null
 let saveFn: (() => void) | null = null
+let selfMutationDepth = 0
 
 /**
  * Resolve once `state` has emitted its first `updated` event (the server's
  * reply to the initial `get`). Falls back to a timeout so a server that
  * has nothing saved still releases the hydrate spinner.
  */
-function waitForFirstUpdate<T>(state: SharedState<T>, timeoutMs = 1500): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
+function waitForFirstUpdate<T>(state: SharedState<T>, timeoutMs = 1500): Promise<void> {
+  return new Promise<void>((resolve) => {
     let settled = false
-    const finish = (updated: boolean) => {
+    const finish = () => {
       if (settled)
         return
       settled = true
       off()
-      resolve(updated)
+      resolve()
     }
-    const off = state.on('updated', () => finish(true))
-    setTimeout(() => finish(false), timeoutMs)
+    const off = state.on('updated', finish)
+    setTimeout(finish, timeoutMs)
   })
 }
 
@@ -104,21 +105,36 @@ async function ensureShared(): Promise<SharedState<CardsSharedState>> {
     const state = await client.sharedState.get('ghfs:cards-pile', {
       initialValue: { pile: null },
     })
-    // Subscribe before the first read. `sharedState.get` applies the server
-    // reply through a second `mutate`, which fires `updated` again, and that
-    // reply can land after `start()` has already written a fresh pile.
-    // Missing it lets the empty initial value overwrite the pile the user
-    // just created.
-    state.on('updated', (next) => applyServerState(next.pile ?? null))
-    // Only read back when the server actually replied. On timeout the value
-    // is still the empty initialValue, and applying it would wipe a pile
-    // `start()` wrote while this promise was in flight.
-    if (await waitForFirstUpdate(state))
-      applyServerState(state.value().pile ?? null)
+    // Subscribe before the first read so the server's initial reply is handled
+    // here instead of being applied later over a pile `start()` may have
+    // already built locally.
+    let firstUpdate = true
+    state.on('updated', (next) => {
+      if (selfMutationDepth > 0)
+        return
+      if (firstUpdate) {
+        firstUpdate = false
+        // A locally started pile is newer than the server's initial value.
+        if (pile.value.length > 0)
+          return
+      }
+      applyServerState(next.pile ?? null)
+    })
+    await waitForFirstUpdate(state)
     sharedHandle = state
     return state
   })()
   return sharedHandlePromise
+}
+
+function mutateShared(state: SharedState<CardsSharedState>, recipe: (draft: CardsSharedState) => void): void {
+  selfMutationDepth += 1
+  try {
+    state.mutate(recipe)
+  }
+  finally {
+    selfMutationDepth -= 1
+  }
 }
 
 function shuffle<T>(input: T[]): T[] {
@@ -309,12 +325,6 @@ function snapshot(): CardsPileState {
 }
 
 function applyServerState(next: CardsPileState | null): void {
-  // A server echo can arrive after `start()` has already built a pile locally
-  // but before that pile is persisted. Applying the stale empty value here
-  // wipes it, and the following persist then saves the empty pile.
-  const incoming = next?.pile.length ?? 0
-  if (incoming === 0 && pile.value.length > 0)
-    return
   if (!next) {
     pile.value = []
     index.value = 0
@@ -369,7 +379,7 @@ function ensureSaver(): () => void {
     if (pile.value.length === 0)
       return
     const state = await ensureShared()
-    state.mutate((draft) => { draft.pile = snapshot() })
+    mutateShared(state, (draft) => { draft.pile = snapshot() })
   }, 300)
   return saveFn
 }
@@ -486,7 +496,7 @@ export function useCardsMode() {
     options.value = { ...opts }
     try {
       const state = await ensureShared()
-      state.mutate((draft) => { draft.pile = snapshot() })
+      mutateShared(state, (draft) => { draft.pile = snapshot() })
     }
     catch {
       // Persistence failure is non-fatal — the pile still renders locally.
@@ -543,7 +553,7 @@ export function useCardsMode() {
     labelsPendingFor.value = null
     try {
       const state = await ensureShared()
-      state.mutate((draft) => { draft.pile = null })
+      mutateShared(state, (draft) => { draft.pile = null })
     }
     catch {
       // Local state is already cleared; server may be unreachable but we
