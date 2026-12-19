@@ -391,6 +391,235 @@ describe('syncRepository', () => {
 
     await rm(cwd, { recursive: true, force: true })
   })
+
+  it('drops closed items without a local file when backfill is disabled', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
+    const storageDir = join(cwd, '.ghfs')
+    const paginateItems = vi.fn(async function* () {
+      yield [
+        createIssue({
+          number: 1,
+          kind: 'issue',
+          state: 'closed',
+          updatedAt: '2026-01-10T00:00:00.000Z',
+          title: 'Issue 1',
+        }),
+        createIssue({
+          number: 2,
+          kind: 'pull',
+          state: 'closed',
+          updatedAt: '2026-01-10T00:00:00.000Z',
+          title: 'PR 2',
+        }),
+      ]
+    })
+    const fetchComments = vi.fn(async () => [])
+    const fetchPullMetadata = vi.fn(async () => ({
+      isDraft: false,
+      merged: false,
+      mergedAt: null,
+      baseRef: 'main',
+      headRef: 'feature',
+      requestedReviewers: [],
+    }))
+    const provider = createMockProvider({
+      paginateItems,
+      fetchComments,
+      fetchPullMetadata,
+    })
+
+    const summary = await syncRepository({
+      config: createConfig(cwd, { closed: true, backfill: false }),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      full: true,
+    })
+
+    expect(paginateItems).toHaveBeenCalledWith({ state: 'all', since: undefined })
+    expect(summary.processed).toBe(2)
+    expect(summary.written).toBe(0)
+    expect(summary.updatedIssues).toBe(0)
+    expect(summary.updatedPulls).toBe(0)
+    expect(fetchComments).not.toHaveBeenCalled()
+    expect(fetchPullMetadata).not.toHaveBeenCalled()
+    await expect(stat(join(storageDir, 'issues', 'closed', '00001-issue-1.md'))).rejects.toThrow()
+    await expect(stat(join(storageDir, 'pulls', 'closed', '00002-pr-2.md'))).rejects.toThrow()
+    const syncState = await loadSyncState(storageDir)
+    expect(syncState.items).toEqual({})
+
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('backfills a closed issue and pull request without local files on a full sync', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
+    const storageDir = join(cwd, '.ghfs')
+    const paginateItems = vi.fn(async function* () {
+      yield [
+        createIssue({
+          number: 1,
+          kind: 'issue',
+          state: 'closed',
+          updatedAt: '2026-01-10T00:00:00.000Z',
+          title: 'Issue 1',
+        }),
+        createIssue({
+          number: 2,
+          kind: 'pull',
+          state: 'closed',
+          updatedAt: '2026-01-10T00:00:00.000Z',
+          title: 'PR 2',
+        }),
+      ]
+    })
+    const fetchComments = vi.fn(async () => [])
+    const fetchPullPatch = vi.fn(async () => 'diff --git a/file b/file\n')
+    const provider = createMockProvider({
+      paginateItems,
+      fetchComments,
+      fetchPullPatch,
+    })
+
+    const summary = await syncRepository({
+      config: createConfig(cwd, { closed: true, backfill: true, patches: 'all' }),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      full: true,
+    })
+
+    expect(summary.processed).toBe(2)
+    expect(summary.written).toBe(2)
+    expect(summary.updatedIssues).toBe(1)
+    expect(summary.updatedPulls).toBe(1)
+    expect(summary.totalIssues).toBe(1)
+    expect(summary.totalPulls).toBe(1)
+    expect(summary.patchesWritten).toBe(1)
+    expect(fetchComments).toHaveBeenCalledWith(1)
+    expect(fetchComments).toHaveBeenCalledWith(2)
+    expect(fetchPullPatch).toHaveBeenCalledWith(2)
+
+    const issuePath = join(storageDir, 'issues', 'closed', '00001-issue-1.md')
+    const pullPath = join(storageDir, 'pulls', 'closed', '00002-pr-2.md')
+    const patchPath = join(storageDir, 'pulls', '00002-pr-2.patch')
+    await expect(stat(issuePath)).resolves.toBeDefined()
+    await expect(stat(pullPath)).resolves.toBeDefined()
+    expect(await readFile(patchPath, 'utf8')).toBe('diff --git a/file b/file\n')
+
+    const syncState = await loadSyncState(storageDir)
+    expect(syncState.items['1']?.filePath).toBe('issues/closed/00001-issue-1.md')
+    expect(syncState.items['1']?.state).toBe('closed')
+    expect(syncState.items['2']?.filePath).toBe('pulls/closed/00002-pr-2.md')
+    expect(syncState.items['2']?.state).toBe('closed')
+    expect(syncState.items['2']?.patchPath).toBe('pulls/00002-pr-2.patch')
+
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('keeps a tracked closed item when its local file exists without backfill', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
+    const storageDir = join(cwd, '.ghfs')
+    const filePath = 'issues/closed/00001-issue-1.md'
+    await mkdir(join(storageDir, 'issues', 'closed'), { recursive: true })
+    await writeFile(join(storageDir, filePath), '# existing\n', 'utf8')
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      ghfsVersion: GHFS_VERSION,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-01T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-01T00:00:00.000Z',
+      items: {
+        1: createTrackedItem({
+          number: 1,
+          kind: 'issue',
+          state: 'closed',
+          updatedAt: '2026-01-10T00:00:00.000Z',
+          filePath,
+        }),
+      },
+      executions: [],
+    }, null, 2), 'utf8')
+
+    const paginateItems = vi.fn(async function* () {
+      yield [
+        createIssue({
+          number: 1,
+          kind: 'issue',
+          state: 'closed',
+          updatedAt: '2026-01-10T00:00:00.000Z',
+          title: 'Issue 1',
+        }),
+      ]
+    })
+    const fetchComments = vi.fn(async () => [])
+    const provider = createMockProvider({ paginateItems, fetchComments })
+
+    const summary = await syncRepository({
+      config: createConfig(cwd, { closed: true, backfill: false }),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      full: true,
+    })
+
+    expect(summary.processed).toBe(1)
+    expect(summary.skipped).toBe(1)
+    expect(summary.written).toBe(0)
+    expect(fetchComments).not.toHaveBeenCalled()
+    expect(await readFile(join(storageDir, filePath), 'utf8')).toBe('# existing\n')
+    const syncState = await loadSyncState(storageDir)
+    expect(syncState.items['1']?.filePath).toBe(filePath)
+    expect(syncState.items['1']?.state).toBe('closed')
+
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('passes the since cursor on incremental sync with backfill enabled', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
+    const storageDir = join(cwd, '.ghfs')
+    await mkdir(storageDir, { recursive: true })
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      ghfsVersion: GHFS_VERSION,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-05T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-01T00:00:00.000Z',
+      items: {},
+      executions: [],
+    }, null, 2), 'utf8')
+
+    const paginateItems = vi.fn(async function* (options: { state: string, since?: string }) {
+      if (options.state === 'all' && options.since === '2026-01-05T00:00:00.000Z') {
+        yield [
+          createIssue({
+            number: 3,
+            kind: 'issue',
+            state: 'closed',
+            updatedAt: '2026-01-10T00:00:00.000Z',
+            title: 'Issue 3',
+          }),
+        ]
+      }
+    })
+    const provider = createMockProvider({ paginateItems })
+
+    const summary = await syncRepository({
+      config: createConfig(cwd, { closed: true, backfill: true }),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+    })
+
+    expect(summary.since).toBe('2026-01-05T00:00:00.000Z')
+    expect(paginateItems).toHaveBeenCalledWith({ state: 'all', since: '2026-01-05T00:00:00.000Z' })
+    expect(summary.written).toBe(1)
+    await expect(stat(join(storageDir, 'issues', 'closed', '00003-issue-3.md'))).resolves.toBeDefined()
+    const syncState = await loadSyncState(storageDir)
+    expect(syncState.lastSince).toBe('2026-01-05T00:00:00.000Z')
+    expect(syncState.items['3']?.state).toBe('closed')
+
+    await rm(cwd, { recursive: true, force: true })
+  })
 })
 
 function createMockProvider(overrides: Partial<RepositoryProvider> = {}): RepositoryProvider {
