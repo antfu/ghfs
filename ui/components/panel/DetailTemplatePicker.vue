@@ -182,10 +182,11 @@ function confirm(): boolean {
 function close() {
   open.value = false
   emit('cancel')
+  emit('focusComposer')
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+  if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey)
     return
 
   // Keep fast key presses away from the dialog actions while the picker opens.
@@ -196,6 +197,19 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
 
+  if (event.key === 'Tab') {
+    // Keep focus in the picker instead of moving to a dialog action, including
+    // Shift+Tab when there is only one source.
+    if (showScopeChips.value)
+      cycleScope(event.shiftKey ? -1 : 1)
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  if (event.shiftKey)
+    return
+
   const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
   if (event.key === 'Escape') {
     close()
@@ -205,11 +219,6 @@ function onKeydown(event: KeyboardEvent) {
   }
   else if (event.key === 'ArrowUp' || (event.key === 'k' && !typing)) {
     prev()
-  }
-  else if (event.key === 'Tab') {
-    // With one source, keep Enter in the picker instead of moving to a dialog action.
-    if (showScopeChips.value)
-      cycleScope(1)
   }
   else if (event.key === 'Enter') {
     if (!confirm())
