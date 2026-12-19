@@ -1,5 +1,7 @@
 import { useEventListener } from '@vueuse/core'
-import { activePrefix } from '../../src/utils/chord-hint'
+import { onScopeDispose, watch } from 'vue'
+import { activePrefix, resolveSequence } from '../../src/utils/chord-hint'
+import type { SequenceBinding } from '../../src/utils/chord-hint'
 import { chordToken, eventToToken, parseBinding } from '../utils/parseKey'
 import { diagnostics } from '../utils/logger'
 import { setChordPrefix } from './useChordPrefix'
@@ -28,6 +30,28 @@ export function useCommandHandler(): void {
 
   const buffer: string[] = []
   let bufferTimer: ReturnType<typeof setTimeout> | null = null
+
+  watch(() => palette.paletteOpen.value, (open) => {
+    if (open)
+      resetChord()
+  })
+  watch(() => ctxRef.value.route, resetChord)
+  watch(() => ctxRef.value.anyOverlayOpen, (open) => {
+    if (open)
+      resetChord()
+  })
+  watch(() => ctxRef.value.cardsCommentDialogOpen, (open) => {
+    if (open)
+      resetChord()
+  })
+  watch(() => ctxRef.value.inputFocused, (focused) => {
+    if (focused)
+      resetChord()
+  })
+
+  useEventListener(document, 'pointerdown', resetChord)
+  useEventListener(document, 'focusin', resetChord)
+  onScopeDispose(resetChord)
 
   useEventListener(document, 'keydown', (event: KeyboardEvent) => {
     const inputTarget = isInputTarget(event.target)
@@ -83,33 +107,83 @@ export function useCommandHandler(): void {
       return
     }
 
-    // Plain-key path: tail-match buffer (carried over from the legacy handler).
+    // A key that begins a longer sequence is held (`g` then `v`)
+    // instead of firing the shorter binding immediately.
+    if (event.repeat && buffer.length > 0)
+      return
+
     buffer.push(eventToken)
-    if (buffer.length > 8)
-      buffer.shift()
-    if (bufferTimer)
+    if (bufferTimer) {
       clearTimeout(bufferTimer)
-    bufferTimer = setTimeout(resetChord, 800)
+      bufferTimer = null
+    }
 
-    // Longest-sequence-first match.
-    const sorted = matchables
-      .filter(m => !m.hasModifier)
-      .sort((a, b) => b.tokens.length - a.tokens.length)
+    const sequences = plainSequences()
+    const resolution = resolveSequence(buffer, sequences)
 
-    for (const m of sorted) {
-      if (!tailMatches(buffer, m.tokens)) continue
-      if (!evalWhen(m.whenNode, ctx)) continue
+    if (resolution.type === 'run') {
       event.preventDefault()
+      const cmd = commandFor(resolution.id)
       resetChord()
-      invoke(m.command)
+      if (cmd)
+        invoke(cmd)
       return
     }
 
-    const sequences = matchables
-      .filter(m => !m.hasModifier && evalWhen(m.whenNode, ctx))
-      .map(m => m.tokens)
-    setChordPrefix(activePrefix(buffer, sequences))
+    if (resolution.type === 'hold') {
+      event.preventDefault()
+      setChordPrefix(activePrefix(buffer, sequences.map(sequence => sequence.tokens)))
+      const pending = [...buffer]
+      const startRoute = ctxRef.value.route
+      bufferTimer = setTimeout(() => {
+        bufferTimer = null
+        const current = ctxRef.value
+        if (
+          palette.paletteOpen.value
+          || current.anyOverlayOpen
+          || current.cardsCommentDialogOpen
+          || current.inputFocused
+          || isInputTarget(document.activeElement)
+          || current.route !== startRoute
+        ) {
+          resetChord()
+          return
+        }
+        const finished = resolveSequence(pending, plainSequences(), { finish: true })
+        resetChord()
+        if (finished.type !== 'run')
+          return
+        const cmd = commandFor(finished.id)
+        if (cmd)
+          invoke(cmd)
+      }, 800)
+      return
+    }
+
+    resetChord()
   })
+
+  function plainSequences(): SequenceBinding[] {
+    // SAFETY: WhenContext extends Record<string, unknown>; whenexpr wants the index signature.
+    const whenCtx = ctxRef.value as unknown as Record<string, unknown>
+    const out: SequenceBinding[] = []
+    for (const kb of getCompiledKeybindings()) {
+      const chords = parseBinding(kb.key)
+      if (chords.some(chord => chord.modifiers.some(mod => mod !== 'shift')))
+        continue
+      const tokens = chords.map(chordToken)
+      if (tokens.some(token => token === ''))
+        continue
+      if (!evalWhen(kb.whenNode, whenCtx))
+        continue
+      out.push({ id: kb.command.id, tokens })
+    }
+    return out
+  }
+
+  function commandFor(id: string): { id: string, run: () => void | Promise<void> } | undefined {
+    return getCompiledKeybindings().find(kb => kb.command.id === id)?.command
+  }
 
   function resetChord(): void {
     buffer.length = 0
@@ -119,15 +193,6 @@ export function useCommandHandler(): void {
       bufferTimer = null
     }
   }
-}
-
-function tailMatches(buffer: string[], tokens: string[]): boolean {
-  if (tokens.length > buffer.length) return false
-  const start = buffer.length - tokens.length
-  for (let i = 0; i < tokens.length; i++) {
-    if (buffer[start + i] !== tokens[i]) return false
-  }
-  return true
 }
 
 function invoke(cmd: { id: string, run: () => void | Promise<void> }): void {
