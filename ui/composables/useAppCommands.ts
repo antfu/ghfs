@@ -1,6 +1,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from '#imports'
 import { useDark } from '@vueuse/core'
+import { isMac } from '../utils/parseKey'
 import { useAppState, useActiveProjectId } from './useAppState'
 import { useCardsMode } from './useCardsMode'
 import { useCommandPalette } from './useCommandPalette'
@@ -529,6 +530,21 @@ export function createAppCommands(): Command[] {
       when: 'hasActiveItem && !onCardsPage',
       run: focusComment,
     },
+    {
+      id: 'comment.saved-replies',
+      title: 'Insert saved reply',
+      category: 'Item',
+      icon: 'i-ph-chat-circle-text-duotone',
+      when: 'hasCommentComposer',
+      keybindings: [
+        { key: 'mod+.', when: 'commentFocused' },
+        { key: isMac() ? 'ctrl+.' : 'meta+.', when: 'commentFocused' },
+      ],
+      run: () => {
+        focusComment()
+        document.querySelector<HTMLButtonElement>('[data-shortcut="saved-replies"][aria-expanded="false"]')?.click()
+      },
+    },
 
     // ─── Card pile ──────────────────────────────────────────────────────
     {
@@ -558,7 +574,7 @@ export function createAppCommands(): Command[] {
       category: 'Card pile',
       icon: 'i-octicon-comment-16',
       keybindings: ['c'],
-      when: 'onCardsPage && cardsHasCurrent && !cardsAdvancing && !cardsCommentDialogOpen && !labelEditorOpen',
+      when: 'onCardsPage && cardsCanComment && !cardsAdvancing && !cardsCommentDialogOpen && !labelEditorOpen',
       help: 'onCardsPage',
       run: () => cards.doOpenComment(),
     },

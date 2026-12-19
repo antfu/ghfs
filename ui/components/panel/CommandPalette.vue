@@ -58,8 +58,6 @@ interface PaletteGroup {
   startIndex: number
 }
 
-const flatEntries = computed(() => filtered.value)
-
 const grouped = computed<PaletteGroup[]>(() => {
   const groups = new Map<string, PaletteEntry[]>()
   for (const entry of filtered.value) {
@@ -76,6 +74,9 @@ const grouped = computed<PaletteGroup[]>(() => {
   }
   return out
 })
+
+// Both the highlight and the selected command use the displayed group order.
+const flatEntries = computed(() => grouped.value.flatMap(group => group.entries))
 
 watch(filtered, (next) => {
   if (next.length === 0) {
@@ -101,6 +102,8 @@ function setIndex(i: number) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.isComposing)
+    return
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     move(1)
@@ -187,7 +190,6 @@ function scoreCommand(cmd: Command, query: string): number {
     max-height="max-h-[70vh]"
     hide-close
     data-testid="command-palette"
-    @keydown="onKeydown"
   >
     <template #header>
       <div class="flex items-center gap-2 w-full">
@@ -198,6 +200,7 @@ function scoreCommand(cmd: Command, query: string): number {
           placeholder="Type a command…"
           aria-label="Command palette"
           data-testid="command-palette-input"
+          @keydown="onKeydown"
           autofocus
           class="bg-transparent outline-none w-full font-sans text-sm color-base"
         >

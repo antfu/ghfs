@@ -54,6 +54,8 @@ export function useCommandHandler(): void {
   onScopeDispose(resetChord)
 
   useEventListener(document, 'keydown', (event: KeyboardEvent) => {
+    if (event.isComposing)
+      return
     const inputTarget = isInputTarget(event.target)
     const hasModifier = event.ctrlKey || event.metaKey || event.altKey
     if (inputTarget && event.key === 'Escape') {

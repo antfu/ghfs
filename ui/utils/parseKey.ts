@@ -6,7 +6,7 @@ export interface ParsedKey {
 }
 
 const MAC_RE = /Mac|iPhone|iPad|iPod/i
-function isMac(): boolean {
+export function isMac(): boolean {
   if (typeof navigator === 'undefined') return false
   // Prefer `navigator.platform` (stable, includes "MacIntel"); fall back to UA.
   // `userAgentData.platform` is intentionally skipped — headless browsers often
