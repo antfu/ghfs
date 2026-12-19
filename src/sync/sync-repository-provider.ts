@@ -3,7 +3,9 @@ import type { IssueCandidates, SyncContext } from './sync-repository-types'
 import { shouldSyncIssue } from './sync-repository-utils'
 
 export async function fetchIssueCandidatesByPagination(context: SyncContext, since: string | undefined): Promise<IssueCandidates> {
-  const issues: IssueCandidates['issues'] = []
+  // An item can move from the open listing to the closed one between passes;
+  // keep the later entry so it is not also prepared as an open candidate.
+  const issuesByNumber = new Map<number, IssueCandidates['issues'][number]>()
   let scanned = 0
   // The open set is only complete without a `since` cursor, so it can only drive
   // the "missing open item" prune on a full sync.
@@ -15,7 +17,7 @@ export async function fetchIssueCandidatesByPagination(context: SyncContext, sin
         if (!shouldSyncIssue(context.config.sync, issue))
           continue
         scanned += 1
-        issues.push(issue)
+        issuesByNumber.set(issue.number, issue)
         if (state === 'open' && allOpenNumbers)
           allOpenNumbers.add(issue.number)
       }
@@ -23,7 +25,7 @@ export async function fetchIssueCandidatesByPagination(context: SyncContext, sin
   }
 
   return {
-    issues,
+    issues: [...issuesByNumber.values()],
     scanned,
     allOpenNumbers,
   }

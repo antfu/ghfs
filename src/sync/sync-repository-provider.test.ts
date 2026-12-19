@@ -55,6 +55,22 @@ describe('sync-repository-provider', () => {
     expect(result.allOpenNumbers).toBeUndefined()
   })
 
+  it('dedupes an item that changes state between the open and closed listings', async () => {
+    const paginateItems = vi.fn(async function* ({ state }: { state: string }) {
+      if (state === 'open')
+        yield [createItem(1, 'issue')]
+      else
+        yield [{ ...createItem(1, 'issue'), state: 'closed' as const }]
+    })
+
+    const context = createContext({ paginateItems })
+
+    const result = await fetchIssueCandidatesByPagination(context, '2026-01-01T00:00:00.000Z')
+
+    expect(result.issues.map(item => [item.number, item.state])).toEqual([[1, 'closed']])
+    expect(result.scanned).toBe(2)
+  })
+
   it('uses all-state pagination when closed sync is enabled', async () => {
     const paginateItems = vi.fn(async function* () {
       yield [createItem(1, 'issue')]
