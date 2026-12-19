@@ -87,6 +87,150 @@ describe('syncRepository', () => {
     await rm(cwd, { recursive: true, force: true })
   })
 
+  it('drops a tracked open item that was closed remotely during an incremental sync', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
+    const storageDir = join(cwd, '.ghfs')
+    const markdownPath = join(storageDir, 'issues', '00001-issue-1.md')
+    await mkdir(join(storageDir, 'issues'), { recursive: true })
+    await writeFile(markdownPath, '# existing\n', 'utf8')
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      ghfsVersion: GHFS_VERSION,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-05T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-02T00:00:00.000Z',
+      items: {
+        1: createTrackedItem({
+          number: 1,
+          kind: 'issue',
+          state: 'open',
+          updatedAt: '2026-01-04T00:00:00.000Z',
+          filePath: 'issues/00001-issue-1.md',
+        }),
+      },
+      executions: [],
+    }, null, 2), 'utf8')
+
+    // The issue was closed on GitHub after `lastSyncedAt`, so the open-only
+    // incremental listing no longer contains it.
+    const paginateItems = vi.fn(async function* ({ state }: { state: string }) {
+      if (state === 'closed')
+        yield [createIssue({ number: 1, kind: 'issue', state: 'closed', updatedAt: '2026-01-06T00:00:00.000Z', title: 'Issue 1' })]
+      else
+        yield []
+    })
+    const provider = createMockProvider({ paginateItems })
+
+    await syncRepository({
+      config: createConfig(cwd),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+    })
+
+    const syncState = await loadSyncState(storageDir)
+    expect(syncState.items['1']).toBeUndefined()
+    await expect(stat(markdownPath)).rejects.toThrow()
+
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('removes a tracked item that changes state between the open and closed listings', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
+    const storageDir = join(cwd, '.ghfs')
+    const markdownPath = join(storageDir, 'issues', '00001-issue-1.md')
+    await mkdir(join(storageDir, 'issues'), { recursive: true })
+    await writeFile(markdownPath, '# existing\n', 'utf8')
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      ghfsVersion: GHFS_VERSION,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-05T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-02T00:00:00.000Z',
+      items: {
+        1: createTrackedItem({
+          number: 1,
+          kind: 'issue',
+          state: 'open',
+          updatedAt: '2026-01-04T00:00:00.000Z',
+          filePath: 'issues/00001-issue-1.md',
+        }),
+      },
+      executions: [],
+    }, null, 2), 'utf8')
+
+    const paginateItems = vi.fn(async function* ({ state }: { state: string }) {
+      if (state === 'open')
+        yield [createIssue({ number: 1, kind: 'issue', state: 'open', updatedAt: '2026-01-06T00:00:00.000Z', title: 'Issue 1' })]
+      else
+        yield [createIssue({ number: 1, kind: 'issue', state: 'closed', updatedAt: '2026-01-07T00:00:00.000Z', title: 'Issue 1' })]
+    })
+    const provider = createMockProvider({ paginateItems })
+
+    await syncRepository({
+      config: createConfig(cwd),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+    })
+
+    const syncState = await loadSyncState(storageDir)
+    expect(syncState.items['1']).toBeUndefined()
+    await expect(stat(markdownPath)).rejects.toThrow()
+
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('drops a tracked open pull request that was closed remotely during an incremental sync', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
+    const storageDir = join(cwd, '.ghfs')
+    const markdownPath = join(storageDir, 'pulls', '00001-pr-1.md')
+    const patchPath = join(storageDir, 'pulls', '00001-pr-1.patch')
+    await mkdir(join(storageDir, 'pulls'), { recursive: true })
+    await writeFile(markdownPath, '# existing\n', 'utf8')
+    await writeFile(patchPath, 'diff --git a/file b/file\n', 'utf8')
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      ghfsVersion: GHFS_VERSION,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-05T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-02T00:00:00.000Z',
+      items: {
+        1: createTrackedItem({
+          number: 1,
+          kind: 'pull',
+          state: 'open',
+          updatedAt: '2026-01-04T00:00:00.000Z',
+          filePath: 'pulls/00001-pr-1.md',
+        }),
+      },
+      executions: [],
+    }, null, 2), 'utf8')
+
+    const paginateItems = vi.fn(async function* ({ state }: { state: string }) {
+      if (state === 'closed')
+        yield [createIssue({ number: 1, kind: 'pull', state: 'closed', updatedAt: '2026-01-06T00:00:00.000Z', title: 'PR 1' })]
+      else
+        yield []
+    })
+    const provider = createMockProvider({ paginateItems })
+
+    const summary = await syncRepository({
+      config: createConfig(cwd),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+    })
+
+    expect(summary.patchesDeleted).toBe(1)
+    const syncState = await loadSyncState(storageDir)
+    expect(syncState.items['1']).toBeUndefined()
+    await expect(stat(markdownPath)).rejects.toThrow()
+    await expect(stat(patchPath)).rejects.toThrow()
+
+    await rm(cwd, { recursive: true, force: true })
+  })
+
   it('fetches updated items even when the repository updated_at is unchanged', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
     const storageDir = join(cwd, '.ghfs')
@@ -111,7 +255,9 @@ describe('syncRepository', () => {
       executions: [],
     }, null, 2), 'utf8')
 
-    const paginateItems = vi.fn(async function* () {
+    const paginateItems = vi.fn(async function* ({ state }: { state: string }) {
+      if (state !== 'open')
+        return
       yield [createIssue({
         number: 1,
         kind: 'pull',
