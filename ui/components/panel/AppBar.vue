@@ -15,6 +15,7 @@ import DisplayProjectIcon from '../display/ProjectIcon.vue'
 import HubProjectSwitcher from '../hub/ProjectSwitcher.vue'
 import UiIconButton from '../ui/IconButton.vue'
 import UiWithCommand from '../ui/WithCommand.vue'
+import PanelEditorPicker from './EditorPicker.vue'
 import PanelForceSyncDialog from './ForceSyncDialog.vue'
 
 const props = withDefaults(defineProps<{
@@ -150,6 +151,7 @@ const syncing = computed(() => (props.mode === 'hub' ? hubUi.syncingAll.value : 
           data-testid="navbar-copy-path"
           @click="copyProjectPath"
         />
+        <PanelEditorPicker v-if="activeId" :key="activeId" />
       </template>
     </div>
 
