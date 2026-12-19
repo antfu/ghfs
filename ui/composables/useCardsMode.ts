@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, toRaw } from 'vue'
 import { useRoute, useRouter } from '#imports'
 import type {
   CardRef,
@@ -73,6 +73,7 @@ const pendingInitialOptions = ref<Partial<PileOptions> | null>(null)
 let sharedHandle: SharedState<CardsSharedState> | null = null
 let sharedHandlePromise: Promise<SharedState<CardsSharedState>> | null = null
 let saveFn: (() => void) | null = null
+let selfMutationDepth = 0
 
 /**
  * Resolve once `state` has emitted its first `updated` event (the server's
@@ -104,16 +105,36 @@ async function ensureShared(): Promise<SharedState<CardsSharedState>> {
     const state = await client.sharedState.get('ghfs:cards-pile', {
       initialValue: { pile: null },
     })
-    // The client returns the local initialValue immediately; the server
-    // reply arrives asynchronously and fires `updated`. Block hydrate
-    // on it so the page doesn't flash empty → loaded for a saved pile.
+    // Subscribe before the first read so the server's initial reply is handled
+    // here instead of being applied later over a pile `start()` may have
+    // already built locally.
+    let firstUpdate = true
+    state.on('updated', (next) => {
+      if (selfMutationDepth > 0)
+        return
+      if (firstUpdate) {
+        firstUpdate = false
+        // A locally started pile is newer than the server's initial value.
+        if (pile.value.length > 0)
+          return
+      }
+      applyServerState(next.pile ?? null)
+    })
     await waitForFirstUpdate(state)
-    applyServerState(state.value().pile ?? null)
-    state.on('updated', (next) => applyServerState(next.pile ?? null))
     sharedHandle = state
     return state
   })()
   return sharedHandlePromise
+}
+
+function mutateShared(state: SharedState<CardsSharedState>, recipe: (draft: CardsSharedState) => void): void {
+  selfMutationDepth += 1
+  try {
+    state.mutate(recipe)
+  }
+  finally {
+    selfMutationDepth -= 1
+  }
 }
 
 function shuffle<T>(input: T[]): T[] {
@@ -291,12 +312,15 @@ function pickFromCandidates(
 }
 
 function snapshot(): CardsPileState {
+  // `source` and `options` live in reactive() proxies. immer freezes the
+  // draft and then reads these back; a Vue proxy refuses that read, so hand
+  // immer plain objects.
   return {
-    pile: pile.value,
+    pile: pile.value.map(card => ({ ...card })),
     index: index.value,
-    processedOps: processedOps.value,
-    source: source.value,
-    options: options.value,
+    processedOps: processedOps.value.map(op => ({ ...op })),
+    source: { ...toRaw(source.value) },
+    options: { ...toRaw(options.value) },
   }
 }
 
@@ -355,7 +379,7 @@ function ensureSaver(): () => void {
     if (pile.value.length === 0)
       return
     const state = await ensureShared()
-    state.mutate((draft) => { draft.pile = snapshot() })
+    mutateShared(state, (draft) => { draft.pile = snapshot() })
   }, 300)
   return saveFn
 }
@@ -472,7 +496,7 @@ export function useCardsMode() {
     options.value = { ...opts }
     try {
       const state = await ensureShared()
-      state.mutate((draft) => { draft.pile = snapshot() })
+      mutateShared(state, (draft) => { draft.pile = snapshot() })
     }
     catch {
       // Persistence failure is non-fatal — the pile still renders locally.
@@ -529,7 +553,7 @@ export function useCardsMode() {
     labelsPendingFor.value = null
     try {
       const state = await ensureShared()
-      state.mutate((draft) => { draft.pile = null })
+      mutateShared(state, (draft) => { draft.pile = null })
     }
     catch {
       // Local state is already cleared; server may be unreachable but we
