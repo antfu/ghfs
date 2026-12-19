@@ -42,7 +42,7 @@ describe('formatUnresolvedProjects', () => {
 })
 
 describe('reportUnresolvedProjects', () => {
-  it('warns once per hidden directory after a summary line', async () => {
+  it('warns once per unresolved directory after a summary line', async () => {
     scanProjectDirectoriesMock.mockResolvedValue([
       { path: '/a/one', name: 'one', repo: null, error: 'Repo mismatch detected. git=fork/one package.json=upstream/one.' },
       { path: '/a/two', name: 'two', repo: null, error: 'Could not resolve repository.' },
@@ -53,9 +53,22 @@ describe('reportUnresolvedProjects', () => {
     await reportUnresolvedProjects(printer, ['/a'])
 
     expect(printer.warn).toHaveBeenCalledTimes(3)
-    expect(printer.warn).toHaveBeenNthCalledWith(1, '2 hub projects cannot be resolved and stay hidden in the project picker:')
+    expect(printer.warn).toHaveBeenNthCalledWith(1, '2 hub projects cannot be resolved and will show as Unresolved in the project picker:')
     expect(printer.warn).toHaveBeenNthCalledWith(2, '  one: Repo mismatch detected. git=fork/one package.json=upstream/one.')
     expect(printer.warn).toHaveBeenNthCalledWith(3, '  two: Could not resolve repository.')
+  })
+
+  it('uses singular wording for one unresolved directory', async () => {
+    scanProjectDirectoriesMock.mockResolvedValue([
+      { path: '/a/one', name: 'one', repo: null, error: 'Could not resolve repository.' },
+    ])
+    const printer = createPrinter()
+
+    await reportUnresolvedProjects(printer, ['/a'])
+
+    expect(printer.warn).toHaveBeenCalledTimes(2)
+    expect(printer.warn).toHaveBeenNthCalledWith(1, '1 hub project cannot be resolved and will show as Unresolved in the project picker:')
+    expect(printer.warn).toHaveBeenNthCalledWith(2, '  one: Could not resolve repository.')
   })
 
   it('stays silent when every directory resolves', async () => {
