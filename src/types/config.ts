@@ -47,7 +47,8 @@ export interface GhfsUserConfig {
     /**
      * When to sync closed issues and pull requests.
      *
-     * - `true`: sync all closed issues and pull requests.
+     * - `true`: keep closed issues and pull requests that were already mirrored while open.
+     *   Closed items with no local file are dropped unless `backfill` is enabled.
      * - `false`: don't sync any closed issues and pull requests. And delete any existing closed issues and pull requests from the local filesystem.
      *
      * @default false
@@ -56,10 +57,11 @@ export interface GhfsUserConfig {
     /**
      * Whether to also fetch closed issues and pull requests that have no local file yet.
      *
-     * Only meaningful together with `closed: true`. On its own, `closed: true` *keeps* an
-     * item that was already mirrored while it was open; it does not fetch one that was
-     * never mirrored. An item that opened and closed between two syncs therefore has no
-     * local file, and is dropped rather than fetched.
+     * Only has an effect when `closed: true`; with `closed: false`, closed items are still
+     * removed. On its own, `closed: true` *keeps* an item that was already mirrored while
+     * it was open; it does not fetch one that was never mirrored. An item that opened and
+     * closed between two syncs therefore has no local file, and is dropped rather than
+     * fetched.
      *
      * Enabling this fetches those items instead of dropping them, which also backfills a
      * repository's existing closed history on the next full sync. That can be a large
