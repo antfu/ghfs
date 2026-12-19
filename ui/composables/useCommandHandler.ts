@@ -1,6 +1,8 @@
 import { useEventListener } from '@vueuse/core'
+import { activePrefix } from '../../src/utils/chord-hint'
 import { chordToken, eventToToken, parseBinding } from '../utils/parseKey'
 import { diagnostics } from '../utils/logger'
+import { setChordPrefix } from './useChordPrefix'
 import { useCommandPalette } from './useCommandPalette'
 import { evalWhen, getCompiledKeybindings } from './useCommands'
 import { useWhenContext } from './useWhenContext'
@@ -53,6 +55,7 @@ export function useCommandHandler(): void {
       return
 
     const bindings = getCompiledKeybindings()
+    // SAFETY: WhenContext extends Record<string, unknown>; whenexpr wants the index signature.
     const ctx = ctxRef.value as unknown as Record<string, unknown>
 
     // Build matchable bindings (parse on the fly; the keybinding count is
@@ -67,13 +70,13 @@ export function useCommandHandler(): void {
 
     // Modifier combos: single-shot match, no buffer involvement.
     if (hasModifier) {
+      resetChord()
       for (const m of matchables) {
         if (!m.hasModifier) continue
         if (m.tokens.length !== 1) continue
         if (m.tokens[0] !== eventToken) continue
         if (!evalWhen(m.whenNode, ctx)) continue
         event.preventDefault()
-        buffer.length = 0
         invoke(m.command)
         return
       }
@@ -86,7 +89,7 @@ export function useCommandHandler(): void {
       buffer.shift()
     if (bufferTimer)
       clearTimeout(bufferTimer)
-    bufferTimer = setTimeout(() => { buffer.length = 0 }, 800)
+    bufferTimer = setTimeout(resetChord, 800)
 
     // Longest-sequence-first match.
     const sorted = matchables
@@ -97,11 +100,25 @@ export function useCommandHandler(): void {
       if (!tailMatches(buffer, m.tokens)) continue
       if (!evalWhen(m.whenNode, ctx)) continue
       event.preventDefault()
-      buffer.length = 0
+      resetChord()
       invoke(m.command)
       return
     }
+
+    const sequences = matchables
+      .filter(m => !m.hasModifier && evalWhen(m.whenNode, ctx))
+      .map(m => m.tokens)
+    setChordPrefix(activePrefix(buffer, sequences))
   })
+
+  function resetChord(): void {
+    buffer.length = 0
+    setChordPrefix([])
+    if (bufferTimer) {
+      clearTimeout(bufferTimer)
+      bufferTimer = null
+    }
+  }
 }
 
 function tailMatches(buffer: string[], tokens: string[]): boolean {
