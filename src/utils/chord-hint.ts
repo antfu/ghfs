@@ -5,13 +5,16 @@ export type ChordRole = 'done' | 'next' | 'none'
  * A finished sequence, or a buffer that continues nothing, lights nothing.
  */
 export function activePrefix(buffer: readonly string[], sequences: readonly (readonly string[])[]): string[] {
-  if (buffer.length === 0)
-    return []
-  const waiting = sequences.some(tokens =>
-    tokens.length > buffer.length
-    && buffer.every((token, index) => tokens[index] === token),
-  )
-  return waiting ? [...buffer] : []
+  for (let start = 0; start < buffer.length; start++) {
+    const suffix = buffer.slice(start)
+    const waiting = sequences.some(tokens =>
+      tokens.length > suffix.length
+      && suffix.every((token, index) => tokens[index] === token),
+    )
+    if (waiting)
+      return suffix
+  }
+  return []
 }
 
 /** Per-chord role of a binding against the keys already pressed. */

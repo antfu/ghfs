@@ -13,6 +13,11 @@ describe('activePrefix', () => {
     expect(activePrefix(['g'], sequences)).toEqual(['g'])
   })
 
+  it('matches a sequence prefix after an unrelated leading key', () => {
+    expect(activePrefix(['a', 'g'], sequences)).toEqual(['g'])
+    expect(activePrefix(['a', 'g', 'v'], sequences)).toEqual([])
+  })
+
   it('drops a buffer that continues nothing', () => {
     expect(activePrefix(['j'], sequences)).toEqual([])
     expect(activePrefix(['g', 'v'], sequences)).toEqual([])
