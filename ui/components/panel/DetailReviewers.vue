@@ -19,7 +19,7 @@ const rows = computed(() => props.reviewers.map(reviewer => ({
   <section v-if="reviewers.length" class="px-6 pb-6" data-testid="detail-reviewers">
     <div class="rounded-lg border border-base bg-base overflow-hidden">
       <div class="flex items-center gap-2 px-4 py-2 border-b border-base bg-#8881 dark:bg-#fff1">
-        <span class="i-octicon-eye-16 color-muted text-sm shrink-0" />
+        <span class="i-octicon-code-review-16 color-muted" />
         <span class="text-sm font-medium">Reviewers</span>
         <span class="text-xs color-muted tabular-nums">{{ reviewers.length }}</span>
       </div>
