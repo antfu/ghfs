@@ -4,6 +4,7 @@ import type { QueueEntry } from '#ghfs/server-types'
 import type { SyncItemState } from '../../../src/types/sync-state'
 import { useActiveProjectId, useAppState } from '../../composables/useAppState'
 import { useOnlineState } from '../../composables/useOnlineState'
+import { useProjectPayload } from '../../composables/useProjectPayload'
 import { useQueue } from '../../composables/useQueue'
 import { useRpc } from '../../composables/useRpc'
 import DisplayItemStateIcon from '../display/ItemStateIcon.vue'
@@ -14,9 +15,11 @@ import UiModal from '../ui/Modal.vue'
 import UiWithCommand from '../ui/WithCommand.vue'
 
 interface Group {
-  number: number
+  key: string
+  number: number | null
   item: SyncItemState | null
   entries: QueueEntry[]
+  repoLevel?: boolean
 }
 
 const activeId = useActiveProjectId()
@@ -41,20 +44,37 @@ const executeConfirmOpen = computed({
 const groups = computed<Group[]>(() => {
   const items = state.payload.value?.syncState.items ?? {}
   const byNumber = new Map<number, Group>()
+  const repoEntries: QueueEntry[] = []
   for (const entry of entries.value) {
-    const number = entry.op.number
+    const op = entry.op
+    if (!('number' in op) || typeof op.number !== 'number') {
+      repoEntries.push(entry)
+      continue
+    }
+    const number = op.number
     const group = byNumber.get(number)
     if (group) {
       group.entries.push(entry)
       continue
     }
     byNumber.set(number, {
+      key: String(number),
       number,
       item: items[String(number)] ?? null,
       entries: [entry],
     })
   }
-  return [...byNumber.values()].sort((a, b) => a.number - b.number)
+  const result = [...byNumber.values()].sort((a, b) => (a.number ?? 0) - (b.number ?? 0))
+  if (repoEntries.length) {
+    result.unshift({
+      key: 'repo',
+      number: null,
+      item: null,
+      entries: repoEntries,
+      repoLevel: true,
+    })
+  }
+  return result
 })
 
 function selectItem(number: number) {
@@ -93,7 +113,14 @@ async function confirmExecute() {
   state.setError(null)
   state.setExecuting(true)
   try {
-    await rpc.$call('ghfs:execute-queue', activeId.value ?? '__default__', { entryIds: ids, continueOnError: true })
+    const result = await rpc.$call('ghfs:execute-queue', activeId.value ?? '__default__', { entryIds: ids, continueOnError: true })
+    const labelChanged = result.details.some(detail => detail.status === 'applied' && (
+      detail.action === 'create-label'
+      || detail.action === 'update-label'
+      || detail.action === 'delete-label'
+    ))
+    if (labelChanged)
+      await useProjectPayload().loadInitial(activeId.value ?? '__default__')
   }
   catch (error) {
     state.setError(`Execute failed: ${(error as Error).message}`)
@@ -153,11 +180,22 @@ async function confirmExecute() {
           message="Open an item and use the footer actions to queue close/reopen/comment."
         />
         <div v-else class="divide-y divide-#8882">
-          <section v-for="group in groups" :key="group.number" class="flex flex-col">
+          <section v-for="group in groups" :key="group.key" class="flex flex-col">
+            <div
+              v-if="group.repoLevel"
+              class="flex items-start gap-2 px-4 py-2 bg-#8881 text-left"
+            >
+              <span class="i-octicon-tag-16 color-muted mt-0.5 shrink-0" />
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-medium">Repository labels</div>
+                <div class="text-xs color-muted mt-0.5">Label changes applied to this repository</div>
+              </div>
+            </div>
             <button
+              v-else
               type="button"
               class="flex items-start gap-2 px-4 py-2 bg-#8881 hover:bg-#8882 transition text-left"
-              @click="selectItem(group.number)"
+              @click="selectItem(group.number!)"
             >
               <DisplayItemStateIcon
                 v-if="group.item"

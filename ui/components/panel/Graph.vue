@@ -11,6 +11,7 @@ import UiIconButton from '../ui/IconButton.vue'
 import UiProgressToast from '../ui/ProgressToast.vue'
 import UiWithCommand from '../ui/WithCommand.vue'
 import GraphCanvas from '../graph/Canvas.vue'
+import GraphLabelManager from '../graph/LabelManager.vue'
 import PanelAppBar from './AppBar.vue'
 import PanelQueue from './Queue.vue'
 
@@ -61,6 +62,10 @@ function onEdgeClick(edge: GraphEdge) {
   if (edge.kind === 'suspected-duplicate')
     graph.queueCloseAsDuplicate(edge)
 }
+
+function onSelectLabel(name: string) {
+  graph.openLabelManager(name)
+}
 </script>
 
 <template>
@@ -90,6 +95,18 @@ function onEdgeClick(edge: GraphEdge) {
         <span class="i-octicon-issue-closed-16" />
         Show closed
       </button>
+      <UiWithCommand v-slot="{ execute, disabled }" command="graph.manage-labels">
+        <button
+          type="button"
+          class="btn-action text-xs"
+          :disabled="disabled"
+          data-testid="graph-manage-labels"
+          @click="execute"
+        >
+          <span class="i-octicon-tag-16" />
+          Labels
+        </button>
+      </UiWithCommand>
       <UiWithCommand v-if="hasAi" v-slot="{ execute, disabled }" command="graph.find-duplicates">
         <button
           type="button"
@@ -125,6 +142,7 @@ function onEdgeClick(edge: GraphEdge) {
         :selected-number="state.selectedNumber.value"
         data-testid="graph-canvas"
         @select="onSelect"
+        @select-label="onSelectLabel"
         @drop-on-label="graph.queueLabel"
         @edge-click="onEdgeClick"
         @hover="hover = $event"
@@ -157,5 +175,11 @@ function onEdgeClick(edge: GraphEdge) {
         <span v-if="hover.edge.confidence != null" class="color-muted"> {{ Math.round(hover.edge.confidence * 100) }}%</span>
       </div>
     </div>
+
+    <GraphLabelManager
+      v-model:open="graph.labelManagerOpen.value"
+      :project-id="projectId"
+      :initial-label="graph.selectedLabelName.value"
+    />
   </div>
 </template>

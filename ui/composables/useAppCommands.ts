@@ -435,6 +435,14 @@ export function createAppCommands(): Command[] {
       run: () => router.push(route.path.endsWith('/graph') ? graph.listRoute() : (graph.listRoute() === '/' ? '/graph' : `${graph.listRoute()}/graph`)),
     },
     {
+      id: 'graph.manage-labels',
+      title: 'Manage labels',
+      category: 'Action',
+      icon: 'i-octicon-tag-16',
+      when: 'onGraphPage',
+      run: () => graph.openLabelManager(),
+    },
+    {
       id: 'graph.find-duplicates',
       title: 'Find duplicates (AI)',
       category: 'Action',

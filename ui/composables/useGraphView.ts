@@ -1,3 +1,4 @@
+import type { PendingOp } from '#ghfs/execute-types'
 import type { GraphEdge, GraphModel } from '#ghfs/graph-model'
 import type { DuplicateDetectionRun } from '#ghfs/rpc-types'
 import { computed, ref } from 'vue'
@@ -8,6 +9,8 @@ import { useRpc } from './useRpc'
 
 const includeClosed = ref(false)
 const findingDuplicates = ref(false)
+const labelManagerOpen = ref(false)
+const selectedLabelName = ref<string | null>(null)
 /** Last duplicate scan per project; survives navigation so the edges don't vanish on return. */
 const duplicateRuns = ref(new Map<string, DuplicateDetectionRun>())
 
@@ -60,9 +63,20 @@ export function useGraphView(projectId: () => string) {
     }
   }
 
+  function openLabelManager(label?: string | null) {
+    selectedLabelName.value = label ?? null
+    labelManagerOpen.value = true
+  }
+
+  async function queueLabelOp(op: PendingOp) {
+    state.value.setError(null)
+    const queue = await rpc.$call('ghfs:add-queue-op', projectId(), op)
+    state.value.patchQueue(queue)
+  }
+
   async function queueLabel(number: number, label: string) {
     try {
-      await rpc.$call('ghfs:add-queue-op', projectId(), { action: 'add-labels', number, labels: [label] })
+      await queueLabelOp({ action: 'add-labels', number, labels: [label] })
     }
     catch (error) {
       state.value.setError((error as Error).message)
@@ -92,8 +106,12 @@ export function useGraphView(projectId: () => string) {
     includeClosed,
     suspected,
     findingDuplicates,
+    labelManagerOpen,
+    selectedLabelName,
+    openLabelManager,
     findDuplicates,
     queueLabel,
+    queueLabelOp,
     queueCloseAsDuplicate,
     itemRoute,
     listRoute,
