@@ -500,10 +500,18 @@ describe('syncRepository', () => {
     await rm(cwd, { recursive: true, force: true })
   })
 
-  it('refetches a tracked pull whose cached metadata lacks reviewer states', async () => {
+  it('backfills only pull metadata for a tracked pull whose cached metadata lacks reviewer states', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
     const storageDir = join(cwd, '.ghfs')
     const filePath = 'pulls/00002-pr-2.md'
+    const tracked = createTrackedItem({
+      number: 2,
+      kind: 'pull',
+      state: 'open',
+      updatedAt: '2026-01-10T00:00:00.000Z',
+      filePath,
+    })
+    tracked.data.item.title = 'PR 2'
     await mkdir(join(storageDir, 'pulls'), { recursive: true })
     await writeFile(join(storageDir, filePath), '# existing\n', 'utf8')
     await writeFile(getSyncStatePath(storageDir), JSON.stringify({
@@ -513,13 +521,7 @@ describe('syncRepository', () => {
       lastSyncedAt: '2026-01-01T00:00:00.000Z',
       lastRepoUpdatedAt: '2026-01-02T00:00:00.000Z',
       items: {
-        2: createTrackedItem({
-          number: 2,
-          kind: 'pull',
-          state: 'open',
-          updatedAt: '2026-01-10T00:00:00.000Z',
-          filePath,
-        }),
+        2: tracked,
       },
       executions: [],
     }, null, 2), 'utf8')
@@ -544,10 +546,21 @@ describe('syncRepository', () => {
       requestedReviewers: [],
       reviewerStates: [{ login: 'alice', state: 'approved' as const }],
     }))
-    const provider = createMockProvider({ paginateItems, fetchPullMetadata })
+    const fetchComments = vi.fn(async () => [])
+    const fetchPullCommits = vi.fn(async () => [])
+    const fetchTimeline = vi.fn(async () => [])
+    const fetchReviewComments = vi.fn(async () => [])
+    const provider = createMockProvider({
+      paginateItems,
+      fetchPullMetadata,
+      fetchComments,
+      fetchPullCommits,
+      fetchTimeline,
+      fetchReviewComments,
+    })
 
     const summary = await syncRepository({
-      config: createConfig(cwd, { issues: false, pulls: true, patches: false }),
+      config: createConfig(cwd, { issues: false, pulls: true }),
       repo: 'owner/repo',
       token: 'test-token',
       provider,
@@ -556,10 +569,18 @@ describe('syncRepository', () => {
     expect(summary.skipped).toBe(0)
     expect(summary.written).toBe(1)
     expect(fetchPullMetadata).toHaveBeenCalledWith(2)
+    expect(fetchComments).not.toHaveBeenCalled()
+    expect(fetchPullCommits).not.toHaveBeenCalled()
+    expect(fetchTimeline).not.toHaveBeenCalled()
+    expect(fetchReviewComments).not.toHaveBeenCalled()
     const syncState = await loadSyncState(storageDir)
     expect(syncState.items['2']?.data.pull?.reviewerStates).toEqual([
       { login: 'alice', state: 'approved' },
     ])
+    const markdown = await readFile(join(storageDir, filePath), 'utf8')
+    expect(markdown).toContain('reviewer_states:')
+    expect(markdown).toContain('- login: alice')
+    expect(markdown).toContain('state: approved')
 
     await rm(cwd, { recursive: true, force: true })
   })
@@ -1110,6 +1131,7 @@ function createTrackedItem(input: {
               requestedReviewers: [],
             },
             commits: [],
+            reviewComments: [],
           }
         : {}),
     },
