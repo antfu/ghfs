@@ -229,7 +229,7 @@ async function confirmExecute() {
                 data-testid="queue-entry"
                 :data-entry-id="entry.id"
               >
-                <QueueEntryCard :entry="entry" @remove="remove" />
+                <QueueEntryCard :entry="entry" :project-id="activeId ?? undefined" @remove="remove" />
               </li>
             </ul>
           </section>

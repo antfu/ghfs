@@ -180,6 +180,7 @@ async function openSource() {
         :new-name="labelNewNameValue"
         :color="labelColorValue"
         :description="labelDescriptionValue"
+        :project-id="projectId"
       />
 
       <!-- assignees / reviewers -->
