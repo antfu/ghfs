@@ -434,6 +434,7 @@ async function discardThisItem() {
             :comments="comments"
             :timeline="timeline"
             :review-comments="reviewComments"
+            :reviewer-states="pullMeta?.reviewerStates ?? []"
             :pending-comments="pending.pendingComments.value"
             @edit-pending="startEditingPendingComment"
             @remove-pending="removePendingComment"
