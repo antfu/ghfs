@@ -135,5 +135,49 @@ describe('renderIssueMarkdown', () => {
     expect(markdown).toContain('_No description._')
     expect(markdown).not.toContain('> `')
     expect(markdown).toContain('_No comments._')
+    expect(markdown).not.toContain('reviewer_states:')
+  })
+
+  it('renders per-reviewer latest states in frontmatter', () => {
+    const markdown = renderIssueMarkdown({
+      repo: 'antfu/ghfs',
+      number: 3,
+      kind: 'pull',
+      state: 'open',
+      title: 'PR with reviews',
+      body: '',
+      author: 'antfu',
+      labels: [],
+      assignees: [],
+      milestone: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T01:00:00.000Z',
+      closedAt: null,
+      lastSyncedAt: '2026-01-01T02:00:00.000Z',
+      comments: [],
+      pr: {
+        isDraft: false,
+        merged: false,
+        mergedAt: null,
+        baseRef: 'main',
+        headRef: 'feature',
+        requestedReviewers: [],
+        reviewDecision: 'changes_requested',
+        reviewerStates: [
+          { login: 'alice', state: 'approved' },
+          { login: 'bob', state: 'changes_requested' },
+          { login: 'carol', state: 'commented' },
+        ],
+      },
+    })
+
+    expect(markdown).toContain('review_decision: changes_requested')
+    expect(markdown).toContain('reviewer_states:')
+    expect(markdown).toContain('- login: alice')
+    expect(markdown).toContain('state: approved')
+    expect(markdown).toContain('- login: bob')
+    expect(markdown).toContain('state: changes_requested')
+    expect(markdown).toContain('- login: carol')
+    expect(markdown).toContain('state: commented')
   })
 })

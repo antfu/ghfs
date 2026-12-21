@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ProviderReviewDecision } from '../../../src/types/provider'
 import { computed } from 'vue'
+import { reviewDecisionBadge } from '../../utils/reviewState'
 
 const props = withDefaults(defineProps<{
   decision: ProviderReviewDecision | null | undefined
@@ -10,39 +11,7 @@ const props = withDefaults(defineProps<{
   compact: false,
 })
 
-interface Config {
-  color: 'green' | 'red' | 'yellow'
-  icon: string
-  label: string
-  shortLabel: string
-}
-
-const config = computed<Config | null>(() => {
-  switch (props.decision) {
-    case 'approved':
-      return {
-        color: 'green',
-        icon: 'i-octicon-check-circle-fill-16',
-        label: 'Approved',
-        shortLabel: 'Approved',
-      }
-    case 'changes_requested':
-      return {
-        color: 'red',
-        icon: 'i-octicon-file-diff-16',
-        label: 'Changes requested',
-        shortLabel: 'Changes',
-      }
-    case 'review_required':
-      return {
-        color: 'yellow',
-        icon: 'i-octicon-eye-16',
-        label: 'Review required',
-        shortLabel: 'Review',
-      }
-  }
-  return null
-})
+const config = computed(() => reviewDecisionBadge(props.decision))
 </script>
 
 <template>

@@ -57,9 +57,20 @@ export async function prepareIssueCandidateSync(context: SyncContext, issue: Pro
     && (!needsDetails || (tracked.data.timeline && (kind !== 'pull' || (tracked.data.commits && tracked.data.reviewComments)))),
   )
   const shouldRefetch = !tracked || tracked.lastUpdatedAt !== issue.updatedAt || !hasCanonicalData
-  const data = shouldRefetch
-    ? await fetchCanonicalData(context, issue)
-    : tracked.data
+
+  let data: SyncItemState['data']
+  let shouldWrite = shouldRefetch
+  if (shouldRefetch) {
+    data = await fetchCanonicalData(context, issue)
+  }
+  else if (kind === 'pull' && tracked && tracked.data.pull && !Array.isArray(tracked.data.pull.reviewerStates)) {
+    const pull = await context.provider.fetchPullMetadata(number)
+    data = { ...tracked.data, pull }
+    shouldWrite = true
+  }
+  else {
+    data = tracked!.data
+  }
 
   updateTrackedItem(
     context,
@@ -76,7 +87,7 @@ export async function prepareIssueCandidateSync(context: SyncContext, issue: Pro
     number,
     kind,
     state,
-    action: resolveSyncAction(shouldRefetch, paths, state),
+    action: resolveSyncAction(shouldWrite, paths, state),
     paths,
     patchPlan,
   }

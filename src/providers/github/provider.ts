@@ -15,6 +15,7 @@ import type {
   ProviderRepository,
   ProviderReviewComment,
   ProviderReviewDecision,
+  ProviderReviewerState,
   ProviderReviewState,
   ProviderTimelineEvent,
   ProviderTimelineSource,
@@ -204,7 +205,7 @@ async function fetchPullMetadata(
 
   const pull = result.data as GitHubPull
   const requestedReviewers = pull.requested_reviewers.map(reviewer => reviewer.login)
-  const reviewDecision = await fetchPullReviewDecision(octokit, owner, repo, number, requestedReviewers.length > 0, bumpRequestCount)
+  const reviewInfo = await fetchPullReviewInfo(octokit, owner, repo, number, requestedReviewers.length > 0, bumpRequestCount)
 
   return {
     isDraft: pull.draft,
@@ -215,25 +216,32 @@ async function fetchPullMetadata(
     requestedReviewers,
     mergeable: pull.mergeable ?? null,
     mergeableState: pull.mergeable_state ?? 'unknown',
-    reviewDecision,
+    reviewDecision: reviewInfo.decision,
+    ...(reviewInfo.reviewerStates !== undefined ? { reviewerStates: reviewInfo.reviewerStates } : {}),
   }
 }
 
+interface PullReviewInfo {
+  decision: ProviderReviewDecision | null
+  reviewerStates?: ProviderReviewerState[]
+}
+
 /**
- * Resolves the aggregate review decision. Prefers GitHub's own
+ * Resolves the aggregate review decision and each reviewer's latest state from
+ * a single GraphQL query. For the aggregate, prefers GitHub's own
  * `reviewDecision` (set only when branch protection requires reviews); when
  * absent, derives the answer from `latestOpinionatedReviews` (latest
- * non-dismissed review per reviewer). Returns `null` when neither GraphQL
- * succeeds nor any signal is present.
+ * non-dismissed review per reviewer). Returns `null` decision when GraphQL
+ * fails and no signal is present.
  */
-async function fetchPullReviewDecision(
+async function fetchPullReviewInfo(
   octokit: Octokit,
   owner: string,
   repo: string,
   number: number,
   hasRequestedReviewers: boolean,
   bumpRequestCount: BumpRequestCount,
-): Promise<ProviderReviewDecision | null> {
+): Promise<PullReviewInfo> {
   try {
     bumpRequestCount()
     const data = await octokit.graphql<{
@@ -241,7 +249,10 @@ async function fetchPullReviewDecision(
         pullRequest: {
           reviewDecision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
           latestOpinionatedReviews: {
-            nodes: Array<{ state: string } | null>
+            nodes: Array<{ state: string, author?: { login: string } | null, submittedAt?: string } | null>
+          } | null
+          reviews: {
+            nodes: Array<{ state: string, author?: { login: string } | null, submittedAt?: string } | null>
           } | null
         } | null
       } | null
@@ -251,7 +262,17 @@ async function fetchPullReviewDecision(
           pullRequest(number: $number) {
             reviewDecision
             latestOpinionatedReviews(first: 100, writersOnly: false) {
-              nodes { state }
+              nodes {
+                state
+                author { login }
+              }
+            }
+            reviews(last: 100) {
+              nodes {
+                state
+                author { login }
+                submittedAt
+              }
             }
           }
         }
@@ -261,31 +282,52 @@ async function fetchPullReviewDecision(
 
     const pr = data.repository?.pullRequest
     if (!pr)
-      return null
+      return { decision: null }
+
+    const reviewerStates = mapReviewerStates(pr.reviews?.nodes ?? pr.latestOpinionatedReviews?.nodes)
 
     if (pr.reviewDecision === 'APPROVED')
-      return 'approved'
+      return { decision: 'approved', reviewerStates }
     if (pr.reviewDecision === 'CHANGES_REQUESTED')
-      return 'changes_requested'
+      return { decision: 'changes_requested', reviewerStates }
     if (pr.reviewDecision === 'REVIEW_REQUIRED')
-      return 'review_required'
+      return { decision: 'review_required', reviewerStates }
 
     const states = (pr.latestOpinionatedReviews?.nodes ?? [])
       .map(node => node?.state)
       .filter((s): s is string => Boolean(s))
 
     if (states.includes('CHANGES_REQUESTED'))
-      return 'changes_requested'
+      return { decision: 'changes_requested', reviewerStates }
     if (states.includes('APPROVED'))
-      return 'approved'
+      return { decision: 'approved', reviewerStates }
     if (hasRequestedReviewers)
-      return 'review_required'
+      return { decision: 'review_required', reviewerStates }
 
-    return null
+    return { decision: null, reviewerStates }
   }
   catch {
-    return null
+    return { decision: null }
   }
+}
+
+function mapReviewerStates(
+  nodes: Array<{ state: string, author?: { login: string } | null, submittedAt?: string } | null> | null | undefined,
+): ProviderReviewerState[] {
+  const byLogin = new Map<string, { state: ProviderReviewState, submittedAt: string }>()
+  for (const node of nodes ?? []) {
+    const login = node?.author?.login
+    if (!node || !login)
+      continue
+    const submittedAt = node.submittedAt ?? ''
+    const previous = byLogin.get(login)
+    if (previous?.submittedAt && submittedAt && submittedAt < previous.submittedAt)
+      continue
+    byLogin.set(login, { state: normalizeReviewState(node.state), submittedAt })
+  }
+  return [...byLogin.entries()]
+    .map(([login, { state }]) => ({ login, state }))
+    .sort((a, b) => a.login.localeCompare(b.login))
 }
 
 async function fetchPullPatch(

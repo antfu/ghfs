@@ -1,5 +1,5 @@
 import type { IssueKind, IssueState } from '../types'
-import type { ProviderReactions, ProviderReviewDecision } from '../types/provider'
+import type { ProviderReactions, ProviderReviewDecision, ProviderReviewerState } from '../types/provider'
 import { stringify } from 'yaml'
 import { normalizeReactions } from '../utils/reactions'
 
@@ -40,6 +40,7 @@ export interface MarkdownDocumentInput {
     mergeable?: boolean | null
     mergeableState?: string
     reviewDecision?: ProviderReviewDecision | null
+    reviewerStates?: ProviderReviewerState[]
   }
 }
 
@@ -83,6 +84,7 @@ export function renderIssueMarkdown(input: MarkdownDocumentInput): string {
     mergeable: input.pr?.mergeable,
     mergeable_state: input.pr?.mergeableState,
     review_decision: input.pr?.reviewDecision,
+    reviewer_states: input.pr?.reviewerStates,
   }
 
   const compactFrontmatter = Object.fromEntries(
