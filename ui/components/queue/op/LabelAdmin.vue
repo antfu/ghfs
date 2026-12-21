@@ -58,15 +58,12 @@ function formatDescription(value: string): string {
           >{{ newName || name }}</span>
         </template>
       </div>
-      <div v-if="descriptionChanged" class="flex items-start gap-1.5 pl-2 border-l-2 border-base">
-        <span class="w-16 shrink-0 color-muted">Description</span>
-        <div class="flex min-w-0 flex-col gap-0.5">
-          <span class="italic color-muted">{{ oldDescriptionText }}</span>
-          <span class="flex items-start gap-1 italic">
-            <span class="not-italic color-muted">→</span>
-            <span class="min-w-0">{{ descriptionText }}</span>
-          </span>
-        </div>
+      <div v-if="descriptionChanged" class="flex min-w-0 flex-col gap-0.5 pl-2 border-l-2 border-base">
+        <span class="color-muted">{{ oldDescriptionText }}</span>
+        <span class="flex items-start gap-1">
+          <span class="color-muted">→</span>
+          <span class="min-w-0">{{ descriptionText }}</span>
+        </span>
       </div>
     </template>
 
@@ -75,17 +72,10 @@ function formatDescription(value: string): string {
         v-if="name"
         class="inline-flex w-fit items-center rounded-full border px-2 py-0.5 font-medium leading-none"
         :style="newChipStyle"
+        :title="color ? `#${color}` : undefined"
       >{{ name }}</span>
-      <div class="flex flex-col gap-1 pl-2 border-l-2 border-base">
-        <div v-if="color" class="flex items-center gap-1.5 color-muted">
-          <span class="w-16 shrink-0">Color</span>
-          <span class="inline-block w-3 h-3 rounded-full border border-base" :style="{ backgroundColor: `#${color}` }" />
-          <span>#{{ color }}</span>
-        </div>
-        <div v-if="descriptionText !== undefined" class="flex items-start gap-1.5 color-muted">
-          <span class="w-16 shrink-0">Description</span>
-          <span class="min-w-0 italic">{{ descriptionText }}</span>
-        </div>
+      <div v-if="descriptionText !== undefined" class="flex min-w-0 pl-2 border-l-2 border-base color-muted">
+        <span class="min-w-0">{{ descriptionText }}</span>
       </div>
     </template>
 
