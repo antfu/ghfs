@@ -20,7 +20,7 @@ export interface ReviewTimelineStyle {
 const REVIEW_STATE_BADGES: Record<ProviderReviewState, ReviewBadgeStyle> = {
   approved: {
     color: 'green',
-    icon: 'i-octicon-check-circle-fill-16',
+    icon: 'i-octicon-check-circle-16',
     label: 'Approved',
   },
   changes_requested: {

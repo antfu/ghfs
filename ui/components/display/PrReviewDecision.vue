@@ -17,7 +17,7 @@ const config = computed(() => reviewDecisionBadge(props.decision))
 <template>
   <span
     v-if="config && compact"
-    :class="[`color-${config.color}-600 dark:color-${config.color}-400`, config.icon, 'text-sm']"
+    :class="[`color-${config.color}-600 dark:color-${config.color}-400`, config.icon, 'text-sm self-center shrink-0']"
     :title="config.label"
     :aria-label="config.label"
     data-testid="pr-review-decision-compact"
