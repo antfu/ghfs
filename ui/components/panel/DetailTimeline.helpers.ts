@@ -1,25 +1,7 @@
 import type {
-  ProviderReviewState,
   ProviderTimelineEvent,
   ProviderTimelineEventKind,
 } from '../../../src/types/provider'
-
-export interface ReviewStyle {
-  border: string
-  icon: string
-  color: string
-  label: string
-}
-
-export function reviewStyle(state: ProviderReviewState | string): ReviewStyle {
-  if (state === 'approved')
-    return { border: 'border-green-500/40', icon: 'i-octicon-check-circle-fill-16', color: 'color-green-600 dark:color-green-500', label: 'approved these changes' }
-  if (state === 'changes_requested')
-    return { border: 'border-red-500/40', icon: 'i-octicon-file-diff-16', color: 'color-red-600 dark:color-red-500', label: 'requested changes' }
-  if (state === 'dismissed')
-    return { border: 'border-neutral-500/40', icon: 'i-octicon-x-16', color: 'color-neutral-500 dark:color-neutral-400', label: 'dismissed a review' }
-  return { border: 'border-blue-500/40', icon: 'i-octicon-comment-16', color: 'color-blue-600 dark:color-blue-500', label: 'reviewed' }
-}
 
 const eventIcon: Partial<Record<ProviderTimelineEventKind, string>> = {
   committed: 'i-octicon-git-commit-16',

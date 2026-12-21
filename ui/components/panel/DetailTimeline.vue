@@ -16,6 +16,7 @@ import { useDetailScope } from '../../composables/useDetailScope'
 import { renderMarkdown } from '../../composables/useMarkdown'
 import { formatRelative } from '../../composables/useRelativeTime'
 import { useSeenHistory } from '../../composables/useSeenHistory'
+import { reviewTimelineStyle as reviewStyle } from '../../utils/reviewState'
 import DisplayAuthor from '../display/Author.vue'
 import DisplayDateBadge from '../display/DateBadge.vue'
 import DisplayLabel from '../display/Label.vue'
@@ -30,7 +31,6 @@ import {
   humanize,
   iconFor,
   isHiddenEvent,
-  reviewStyle,
 } from './DetailTimeline.helpers'
 
 interface Props {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { ProviderReviewerState, ProviderReviewState } from '../../../src/types/provider'
+import type { ProviderReviewerState } from '../../../src/types/provider'
 import { computed } from 'vue'
+import { reviewerBadge } from '../../utils/reviewState'
 import DisplayAuthor from '../display/Author.vue'
 import UiBadge from '../ui/Badge.vue'
 
@@ -8,47 +9,9 @@ const props = defineProps<{
   reviewers: ProviderReviewerState[]
 }>()
 
-interface StateConfig {
-  color: string
-  icon: string
-  label: string
-}
-
-const STATE_CONFIG: Record<ProviderReviewState, StateConfig> = {
-  approved: {
-    color: 'green',
-    icon: 'i-octicon-check-circle-fill-16',
-    label: 'Approved',
-  },
-  changes_requested: {
-    color: 'red',
-    icon: 'i-octicon-file-diff-16',
-    label: 'Changes requested',
-  },
-  commented: {
-    color: 'neutral',
-    icon: 'i-octicon-comment-16',
-    label: 'Commented',
-  },
-  dismissed: {
-    color: 'gray',
-    icon: 'i-octicon-x-circle-16',
-    label: 'Dismissed',
-  },
-  pending: {
-    color: 'yellow',
-    icon: 'i-octicon-hourglass-16',
-    label: 'Pending',
-  },
-}
-
 const rows = computed(() => props.reviewers.map(reviewer => ({
   login: reviewer.login,
-  config: STATE_CONFIG[reviewer.state] ?? {
-    color: 'neutral',
-    icon: 'i-octicon-comment-16',
-    label: reviewer.state,
-  },
+  config: reviewerBadge(reviewer.state),
 })))
 </script>
 
