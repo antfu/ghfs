@@ -217,13 +217,13 @@ async function fetchPullMetadata(
     mergeable: pull.mergeable ?? null,
     mergeableState: pull.mergeable_state ?? 'unknown',
     reviewDecision: reviewInfo.decision,
-    reviewerStates: reviewInfo.reviewerStates,
+    ...(reviewInfo.reviewerStates !== undefined ? { reviewerStates: reviewInfo.reviewerStates } : {}),
   }
 }
 
 interface PullReviewInfo {
   decision: ProviderReviewDecision | null
-  reviewerStates: ProviderReviewerState[]
+  reviewerStates?: ProviderReviewerState[]
 }
 
 /**
@@ -281,7 +281,7 @@ async function fetchPullReviewInfo(
 
     const pr = data.repository?.pullRequest
     if (!pr)
-      return { decision: null, reviewerStates: [] }
+      return { decision: null }
 
     const reviewerStates = mapReviewerStates(pr.latestReviews?.nodes ?? pr.latestOpinionatedReviews?.nodes)
 
@@ -306,7 +306,7 @@ async function fetchPullReviewInfo(
     return { decision: null, reviewerStates }
   }
   catch {
-    return { decision: null, reviewerStates: [] }
+    return { decision: null }
   }
 }
 

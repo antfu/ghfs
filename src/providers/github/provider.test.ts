@@ -857,7 +857,7 @@ describe('createGitHubProvider', () => {
 
     const meta = await provider.fetchPullMetadata(7)
     expect(meta.reviewDecision).toBeNull()
-    expect(meta.reviewerStates).toEqual([])
+    expect(meta).not.toHaveProperty('reviewerStates')
   })
 
   it('maps inline review comments via listReviewComments', async () => {
