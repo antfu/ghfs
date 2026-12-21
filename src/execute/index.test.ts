@@ -433,6 +433,9 @@ describe('executePendingChanges', () => {
       { name: 'add-labels', op: { action: 'add-labels', number: 1, labels: ['bug'] }, method: 'actionAddLabels', args: [1, ['bug']] },
       { name: 'remove-labels', op: { action: 'remove-labels', number: 1, labels: ['bug'] }, method: 'actionRemoveLabels', args: [1, ['bug']] },
       { name: 'set-labels', op: { action: 'set-labels', number: 1, labels: ['bug'] }, method: 'actionSetLabels', args: [1, ['bug']] },
+      { name: 'create-label', op: { action: 'create-label', name: 'bug', color: 'd73a4a', description: 'Broken' }, method: 'actionCreateLabel', args: [{ name: 'bug', color: 'd73a4a', description: 'Broken' }] },
+      { name: 'update-label', op: { action: 'update-label', name: 'bug', newName: 'defect', color: 'cf222e', description: null }, method: 'actionUpdateLabel', args: [{ name: 'bug', newName: 'defect', color: 'cf222e', description: null }] },
+      { name: 'delete-label', op: { action: 'delete-label', name: 'defect' }, method: 'actionDeleteLabel', args: ['defect'] },
       { name: 'add-assignees', op: { action: 'add-assignees', number: 1, assignees: ['antfu'] }, method: 'actionAddAssignees', args: [1, ['antfu']] },
       { name: 'remove-assignees', op: { action: 'remove-assignees', number: 1, assignees: ['antfu'] }, method: 'actionRemoveAssignees', args: [1, ['antfu']] },
       { name: 'set-assignees', op: { action: 'set-assignees', number: 1, assignees: ['antfu'] }, method: 'actionSetAssignees', args: [1, ['antfu']] },
@@ -481,6 +484,58 @@ describe('executePendingChanges', () => {
 
       await cleanupTempFile(executeFilePath)
     }
+  })
+
+  it('applies repo-level label ops without fetching an item snapshot', async () => {
+    const executeFilePath = await createTempExecuteFile([
+      '- action: create-label',
+      '  name: bug',
+      '  color: d73a4a',
+      '- action: update-label',
+      '  name: bug',
+      '  newName: defect',
+      '- action: delete-label',
+      '  name: defect',
+      '',
+    ].join('\n'))
+    const actionCreateLabel = vi.fn(async () => {})
+    const actionUpdateLabel = vi.fn(async () => {})
+    const actionDeleteLabel = vi.fn(async () => {})
+    const fetchItemSnapshot = vi.fn(async number => ({
+      number,
+      kind: 'issue' as const,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }))
+    const provider = createMockProvider({
+      fetchItemSnapshot,
+      actionCreateLabel,
+      actionUpdateLabel,
+      actionDeleteLabel,
+    })
+
+    const result = await executePendingChanges({
+      config: createConfig(),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      executeFilePath,
+      apply: true,
+      nonInteractive: true,
+      continueOnError: false,
+    })
+
+    expect(result.applied).toBe(3)
+    expect(fetchItemSnapshot).not.toHaveBeenCalled()
+    expect(result.details).toEqual([
+      { op: 1, action: 'create-label', label: 'bug', target: undefined, status: 'applied', message: 'create-label bug' },
+      { op: 2, action: 'update-label', label: 'defect', target: undefined, status: 'applied', message: 'update-label bug' },
+      { op: 3, action: 'delete-label', label: 'defect', target: undefined, status: 'applied', message: 'delete-label defect' },
+    ])
+    expect(actionCreateLabel).toHaveBeenCalledWith({ name: 'bug', color: 'd73a4a' })
+    expect(actionUpdateLabel).toHaveBeenCalledWith({ name: 'bug', newName: 'defect' })
+    expect(actionDeleteLabel).toHaveBeenCalledWith('defect')
+
+    await cleanupTempFile(executeFilePath)
   })
 
   it('emits reporter lifecycle callbacks for apply mode', async () => {
@@ -618,6 +673,9 @@ function createMockProvider(overrides: Partial<RepositoryProvider> = {}): Reposi
     actionAddLabels: vi.fn(async () => {}),
     actionRemoveLabels: vi.fn(async () => {}),
     actionSetLabels: vi.fn(async () => {}),
+    actionCreateLabel: vi.fn(async () => {}),
+    actionUpdateLabel: vi.fn(async () => {}),
+    actionDeleteLabel: vi.fn(async () => {}),
     actionAddAssignees: vi.fn(async () => {}),
     actionRemoveAssignees: vi.fn(async () => {}),
     actionSetAssignees: vi.fn(async () => {}),

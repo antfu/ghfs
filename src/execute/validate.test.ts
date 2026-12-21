@@ -141,6 +141,28 @@ describe('validateExecuteRules', () => {
     const errors = validateExecuteRules(execute)
     expect(errors.some(e => e.includes('merge method must be one of'))).toBe(true)
   })
+
+  it('accepts repo-level label admin ops without a number', () => {
+    const execute: PendingFile = [
+      { action: 'create-label', name: 'bug', color: 'd73a4a', description: 'Broken behavior' },
+      { action: 'update-label', name: 'bug', newName: 'defect', color: 'cf222e', description: null },
+      { action: 'delete-label', name: 'defect' },
+    ]
+    expect(validateExecuteRules(execute)).toEqual([])
+  })
+
+  it('fails for incomplete label admin ops', () => {
+    const execute = [
+      { action: 'create-label', name: '', color: 'red' },
+      { action: 'update-label', name: 'bug' },
+      { action: 'delete-label', name: '' },
+    ] as unknown as PendingFile
+    const errors = validateExecuteRules(execute)
+    expect(errors).toContain('[0]: create-label requires name')
+    expect(errors).toContain('[0]: create-label requires color as a 6-digit hex value')
+    expect(errors).toContain('[1]: update-label requires at least one of newName, color, or description')
+    expect(errors).toContain('[2]: delete-label requires name')
+  })
 })
 
 describe('readAndValidateExecuteFile', () => {
@@ -202,6 +224,28 @@ describe('readAndValidateExecuteFile', () => {
   it('throws for non-array root value', async () => {
     const file = await createTempExecuteFile(`action: close\nnumber: 1\n`)
     await expect(readAndValidateExecuteFile(file)).rejects.toThrow(/Invalid execute file/)
+    await cleanupTempFile(file)
+  })
+
+  it('parses label admin ops without number', async () => {
+    const file = await createTempExecuteFile([
+      '- action: create-label',
+      '  name: bug',
+      '  color: d73a4a',
+      '- action: update-label',
+      '  name: bug',
+      '  newName: defect',
+      '  description: null',
+      '- action: delete-label',
+      '  name: defect',
+      '',
+    ].join('\n'))
+
+    await expect(readAndValidateExecuteFile(file)).resolves.toEqual([
+      { action: 'create-label', name: 'bug', color: 'd73a4a' },
+      { action: 'update-label', name: 'bug', newName: 'defect', description: null },
+      { action: 'delete-label', name: 'defect' },
+    ])
     await cleanupTempFile(file)
   })
 

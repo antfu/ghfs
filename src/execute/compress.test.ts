@@ -186,6 +186,58 @@ describe('compressOps', () => {
     ])
   })
 
+  it('keeps unrelated repo-level label ops in order without compressing them', () => {
+    const ops: PendingOp[] = [
+      { action: 'create-label', name: 'bug', color: 'd73a4a' },
+      { action: 'add-labels', number: 1, labels: ['bug'] },
+      { action: 'update-label', name: 'docs', color: 'cf222e' },
+      { action: 'delete-label', name: 'stale' },
+    ]
+    expect(compressOps(ops)).toEqual(ops)
+  })
+
+  it('merges update-label ops for the same label into one', () => {
+    const ops: PendingOp[] = [
+      { action: 'update-label', name: 'duplicate', newName: 'duplicated' },
+      { action: 'update-label', name: 'duplicate', color: 'cf222e', description: 'This issue or pull request that already exists' },
+    ]
+    expect(compressOps(ops)).toEqual([
+      { action: 'update-label', name: 'duplicate', newName: 'duplicated', color: 'cf222e', description: 'This issue or pull request that already exists' },
+    ])
+  })
+
+  it('follows rename chains and keeps the last target name', () => {
+    const ops: PendingOp[] = [
+      { action: 'update-label', name: 'a', newName: 'b' },
+      { action: 'update-label', name: 'b', color: 'cccccc' },
+      { action: 'update-label', name: 'b', newName: 'c' },
+    ]
+    expect(compressOps(ops)).toEqual([
+      { action: 'update-label', name: 'a', newName: 'c', color: 'cccccc' },
+    ])
+  })
+
+  it('drops a rename that loops back to the original name', () => {
+    const ops: PendingOp[] = [
+      { action: 'update-label', name: 'a', newName: 'b' },
+      { action: 'update-label', name: 'b', newName: 'a', color: 'cccccc' },
+    ]
+    expect(compressOps(ops)).toEqual([
+      { action: 'update-label', name: 'a', color: 'cccccc' },
+    ])
+  })
+
+  it('turns an update followed by delete into a single delete of the original label', () => {
+    const ops: PendingOp[] = [
+      { action: 'update-label', name: 'duplicate', newName: 'duplicated' },
+      { action: 'update-label', name: 'duplicate', color: 'cf222e' },
+      { action: 'delete-label', name: 'duplicated' },
+    ]
+    expect(compressOps(ops)).toEqual([
+      { action: 'delete-label', name: 'duplicate' },
+    ])
+  })
+
   it('passes through a single reaction op', () => {
     const ops: PendingOp[] = [
       { action: 'add-reaction', number: 9, reaction: 'heart' },

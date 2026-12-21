@@ -70,7 +70,7 @@ async function remove(projectId: string, entry: QueueEntry) {
           class="group cursor-pointer"
           data-testid="hub-queue-entry"
           :data-entry-id="entry.id"
-          @click="openItem(group.repo, entry.op.number)"
+          @click="'number' in entry.op && entry.op.number != null && openItem(group.repo, entry.op.number)"
         >
           <QueueEntryCard
             :entry="entry"

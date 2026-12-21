@@ -23,6 +23,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [number: number]
+  selectLabel: [name: string]
   dropOnLabel: [number: number, label: string]
   edgeClick: [edge: GraphEdge]
   hover: [target: { node?: GraphNode, edge?: GraphEdge, x: number, y: number } | null]
@@ -293,7 +294,10 @@ function onPointerUp(event: PointerEvent) {
     const label = nearestLabel(node)
     if (label?.ref.kind === 'label' && !node.ref.labels.includes(label.ref.name))
       emit('dropOnLabel', node.ref.number, label.ref.name)
+    return
   }
+  if (node.ref.kind === 'label' && !moved && node.ref.name)
+    emit('selectLabel', node.ref.name)
   // Label anchors stay where the user put them.
 }
 

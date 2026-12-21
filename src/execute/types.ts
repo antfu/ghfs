@@ -68,6 +68,29 @@ export interface PendingReactionOp extends PendingOpBase {
   target?: ReactionTarget
 }
 
+export interface PendingCreateLabelOp {
+  action: 'create-label'
+  name: string
+  color: string
+  description?: string
+}
+
+export interface PendingUpdateLabelOp {
+  action: 'update-label'
+  name: string
+  newName?: string
+  color?: string
+  /** `null` clears the description. */
+  description?: string | null
+}
+
+export interface PendingDeleteLabelOp {
+  action: 'delete-label'
+  name: string
+}
+
+export type PendingRepoLabelOp = PendingCreateLabelOp | PendingUpdateLabelOp | PendingDeleteLabelOp
+
 export interface PendingReviewOp extends PendingOpBase {
   action: 'approve' | 'request-changes' | 'review-comment'
   /** Optional for `approve`; required for `request-changes` and `review-comment`. */
@@ -84,6 +107,8 @@ export interface PendingMergeOp extends PendingOpBase {
   commitMessage?: string
 }
 
+export type PendingItemOp = Exclude<PendingOp, PendingRepoLabelOp>
+
 export type PendingOp
   = | PendingSimpleOp
     | PendingTitleOp
@@ -97,8 +122,13 @@ export type PendingOp
     | PendingReviewOp
     | PendingMergeOp
     | PendingReactionOp
+    | PendingRepoLabelOp
 
 export type PendingFile = PendingOp[]
+
+export function isRepoLabelOp(op: PendingOp): op is PendingRepoLabelOp {
+  return op.action === 'create-label' || op.action === 'update-label' || op.action === 'delete-label'
+}
 
 export const PR_ONLY_ACTIONS: ActionName[] = [
   'request-reviewers',

@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { ACTIONS_COLOR_HEX } from '#ghfs/action-colors'
 import type { ActionName } from '#ghfs/action-colors'
+import type { PendingOpAiOrigin } from '#ghfs/execute-types'
 import type { QueueEntry } from '#ghfs/server-types'
 import { EXECUTE_FILE_NAME, EXECUTE_MD_FILE_NAME } from '../../../src/constants'
 import { useActiveProjectId, useAppState } from '../../composables/useAppState'
@@ -11,6 +12,7 @@ import DisplayDateBadge from '../display/DateBadge.vue'
 import UiBadge from '../ui/Badge.vue'
 import UiIconButton from '../ui/IconButton.vue'
 import OpBody from './op/Body.vue'
+import OpLabelAdmin from './op/LabelAdmin.vue'
 import OpLabels from './op/Labels.vue'
 import OpMerge from './op/Merge.vue'
 import OpReaction from './op/Reaction.vue'
@@ -51,6 +53,7 @@ const sourcePath = computed<string>(() => {
 // is awkward in template land, so we expose fields the section needs.
 const opAny = computed(() => op.value as unknown as Record<string, unknown>)
 
+const numberValue = computed(() => opAny.value.number as number | undefined)
 const titleValue = computed(() => opAny.value.title as string | undefined)
 const bodyValue = computed(() => opAny.value.body as string | undefined)
 const labelsValue = computed(() => (opAny.value.labels as string[] | undefined) ?? [])
@@ -58,6 +61,12 @@ const assigneesValue = computed(() => (opAny.value.assignees as string[] | undef
 const reviewersValue = computed(() => (opAny.value.reviewers as string[] | undefined) ?? [])
 const milestoneValue = computed(() => opAny.value.milestone as string | number | undefined)
 const lockReasonValue = computed(() => opAny.value.reason as string | undefined)
+const labelNameValue = computed(() => opAny.value.name as string | undefined)
+const labelNewNameValue = computed(() => opAny.value.newName as string | undefined)
+const labelColorValue = computed(() => opAny.value.color as string | undefined)
+const labelDescriptionValue = computed(() => opAny.value.description as string | null | undefined)
+const originValue = computed(() => opAny.value.origin as PendingOpAiOrigin | undefined)
+const ifUnchangedSinceValue = computed(() => opAny.value.ifUnchangedSince as string | undefined)
 
 const isSimple = computed<boolean>(() => {
   const SIMPLE: ActionName[] = ['close', 'reopen', 'unlock', 'mark-ready-for-review', 'convert-to-draft', 'enqueue-merge', 'clear-milestone']
@@ -96,28 +105,28 @@ async function openSource() {
       </span>
       <div class="flex items-center gap-1.5 min-w-0 flex-1">
         <span
-          v-if="showNumber"
+          v-if="showNumber && numberValue != null"
           class="font-mono text-xs color-muted tabular-nums shrink-0"
-        >#{{ op.number }}</span>
+        >#{{ numberValue }}</span>
         <span
           v-if="entry.title"
           class="text-xs color-base truncate"
         >{{ entry.title }}</span>
       </div>
       <UiBadge
-        v-if="op.origin"
+        v-if="originValue"
         size="xs"
         icon="i-ph-sparkle-duotone"
-        :title="`Suggested by ${op.origin.model}`"
+        :title="`Suggested by ${originValue.model}`"
         data-testid="queue-op-ai-origin"
       >AI</UiBadge>
       <span
-        v-if="op.ifUnchangedSince"
+        v-if="ifUnchangedSinceValue"
         class="inline-flex items-center gap-1 text-xs color-muted shrink-0"
-        :title="`Only execute if the item is unchanged since ${op.ifUnchangedSince}`"
+        :title="`Only execute if the item is unchanged since ${ifUnchangedSinceValue}`"
       >
         <span class="i-octicon-clock-16" />
-        <DisplayDateBadge :time="op.ifUnchangedSince" />
+        <DisplayDateBadge :time="ifUnchangedSinceValue" />
       </span>
       <UiIconButton
         v-if="sourcePath"
@@ -160,7 +169,18 @@ async function openSource() {
         v-else-if="op.action === 'add-labels' || op.action === 'remove-labels' || op.action === 'set-labels'"
         :labels="labelsValue"
         :project-id="projectId"
-        :origin="op.origin"
+        :origin="originValue"
+      />
+
+      <!-- repository label admin -->
+      <OpLabelAdmin
+        v-else-if="op.action === 'create-label' || op.action === 'update-label' || op.action === 'delete-label'"
+        :action="op.action"
+        :name="labelNameValue"
+        :new-name="labelNewNameValue"
+        :color="labelColorValue"
+        :description="labelDescriptionValue"
+        :project-id="projectId"
       />
 
       <!-- assignees / reviewers -->

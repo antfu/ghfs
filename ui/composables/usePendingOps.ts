@@ -34,7 +34,7 @@ export function usePendingOps(
     if (num == null)
       return []
     const all = state.payload.value?.queue.entries ?? []
-    return all.filter(e => e.source !== 'per-item' && e.op.number === num)
+    return all.filter(e => e.source !== 'per-item' && 'number' in e.op && e.op.number === num)
   })
 
   const direction = computed<PendingDirection>(() => {

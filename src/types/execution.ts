@@ -11,7 +11,10 @@ export interface ExecutionResult {
   details: Array<{
     op: number
     action: string
-    number: number
+    /** Item number for item ops; omitted for repo-level label ops. */
+    number?: number
+    /** Label name for repo-level label ops. */
+    label?: string
     target?: IssueKind
     status: 'planned' | 'applied' | 'failed' | 'skipped'
     message: string

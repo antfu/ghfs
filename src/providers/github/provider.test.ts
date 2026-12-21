@@ -515,6 +515,54 @@ describe('createGitHubProvider', () => {
     })
   })
 
+  it('creates, updates, and deletes repository labels', async () => {
+    const createLabel = vi.fn(async () => ({ data: {} }))
+    const updateLabel = vi.fn(async () => ({ data: {} }))
+    const deleteLabel = vi.fn(async () => ({ data: {} }))
+
+    mockedCreateGitHubClient.mockReturnValue({
+      rest: {
+        issues: {
+          createLabel,
+          updateLabel,
+          deleteLabel,
+        },
+      },
+    } as unknown as Octokit)
+
+    const provider = createGitHubProvider({
+      token: 'test-token',
+      owner: 'owner',
+      repo: 'repo',
+    })
+
+    await provider.actionCreateLabel({ name: 'bug', color: 'd73a4a', description: 'Broken behavior' })
+    expect(createLabel).toHaveBeenCalledWith({
+      owner: 'owner',
+      repo: 'repo',
+      name: 'bug',
+      color: 'd73a4a',
+      description: 'Broken behavior',
+    })
+
+    await provider.actionUpdateLabel({ name: 'bug', newName: 'defect', color: 'cf222e', description: null })
+    expect(updateLabel).toHaveBeenCalledWith({
+      owner: 'owner',
+      repo: 'repo',
+      name: 'bug',
+      new_name: 'defect',
+      color: 'cf222e',
+      description: '',
+    })
+
+    await provider.actionDeleteLabel('defect')
+    expect(deleteLabel).toHaveBeenCalledWith({
+      owner: 'owner',
+      repo: 'repo',
+      name: 'defect',
+    })
+  })
+
   it('handles remove-label 404 and resolves milestone by title', async () => {
     const listMilestones = vi.fn()
     const removeLabel = vi
