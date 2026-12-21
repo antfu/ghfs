@@ -748,13 +748,14 @@ describe('createGitHubProvider', () => {
           latestOpinionatedReviews: {
             nodes: [{ state: 'APPROVED' }],
           },
-          latestReviews: {
+          reviews: {
             nodes: [
-              { state: 'APPROVED', author: { login: 'zoe' } },
-              { state: 'CHANGES_REQUESTED', author: { login: 'alice' } },
-              { state: 'COMMENTED', author: { login: 'bob' } },
-              { state: 'DISMISSED', author: { login: 'carol' } },
-              { state: 'APPROVED', author: null },
+              { state: 'CHANGES_REQUESTED', author: { login: 'alice' }, submittedAt: '2026-01-01T00:03:00Z' },
+              { state: 'APPROVED', author: { login: 'alice' }, submittedAt: '2026-01-01T00:01:00Z' },
+              { state: 'COMMENTED', author: { login: 'bob' }, submittedAt: '2026-01-01T00:02:00Z' },
+              { state: 'DISMISSED', author: { login: 'carol' }, submittedAt: '2026-01-01T00:04:00Z' },
+              { state: 'APPROVED', author: { login: 'zoe' }, submittedAt: '2026-01-01T00:05:00Z' },
+              { state: 'APPROVED', author: null, submittedAt: '2026-01-01T00:06:00Z' },
               null,
             ],
           },
@@ -783,7 +784,7 @@ describe('createGitHubProvider', () => {
     ])
     expect(graphql).toHaveBeenCalledTimes(1)
     const [query] = graphql.mock.calls[0] as unknown as [string]
-    expect(query).toContain('latestReviews')
+    expect(query).toContain('reviews(last: 100)')
     expect(query).toContain('author { login }')
   })
 
@@ -805,7 +806,7 @@ describe('createGitHubProvider', () => {
         pullRequest: {
           reviewDecision: null,
           latestOpinionatedReviews: {
-            nodes: [{ state: 'APPROVED', author: { login: 'alice' } }],
+            nodes: [{ state: 'APPROVED', author: { login: 'alice' }, submittedAt: '2026-01-01T00:01:00Z' }],
           },
         },
       },

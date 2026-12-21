@@ -249,10 +249,10 @@ async function fetchPullReviewInfo(
         pullRequest: {
           reviewDecision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
           latestOpinionatedReviews: {
-            nodes: Array<{ state: string, author?: { login: string } | null } | null>
+            nodes: Array<{ state: string, author?: { login: string } | null, submittedAt?: string } | null>
           } | null
-          latestReviews: {
-            nodes: Array<{ state: string, author: { login: string } | null } | null>
+          reviews: {
+            nodes: Array<{ state: string, author?: { login: string } | null, submittedAt?: string } | null>
           } | null
         } | null
       } | null
@@ -267,10 +267,11 @@ async function fetchPullReviewInfo(
                 author { login }
               }
             }
-            latestReviews(first: 100) {
+            reviews(last: 100) {
               nodes {
                 state
                 author { login }
+                submittedAt
               }
             }
           }
@@ -283,7 +284,7 @@ async function fetchPullReviewInfo(
     if (!pr)
       return { decision: null }
 
-    const reviewerStates = mapReviewerStates(pr.latestReviews?.nodes ?? pr.latestOpinionatedReviews?.nodes)
+    const reviewerStates = mapReviewerStates(pr.reviews?.nodes ?? pr.latestOpinionatedReviews?.nodes)
 
     if (pr.reviewDecision === 'APPROVED')
       return { decision: 'approved', reviewerStates }
@@ -311,17 +312,21 @@ async function fetchPullReviewInfo(
 }
 
 function mapReviewerStates(
-  nodes: Array<{ state: string, author?: { login: string } | null } | null> | null | undefined,
+  nodes: Array<{ state: string, author?: { login: string } | null, submittedAt?: string } | null> | null | undefined,
 ): ProviderReviewerState[] {
-  const byLogin = new Map<string, ProviderReviewState>()
+  const byLogin = new Map<string, { state: ProviderReviewState, submittedAt: string }>()
   for (const node of nodes ?? []) {
     const login = node?.author?.login
     if (!node || !login)
       continue
-    byLogin.set(login, normalizeReviewState(node.state))
+    const submittedAt = node.submittedAt ?? ''
+    const previous = byLogin.get(login)
+    if (previous?.submittedAt && submittedAt && submittedAt < previous.submittedAt)
+      continue
+    byLogin.set(login, { state: normalizeReviewState(node.state), submittedAt })
   }
   return [...byLogin.entries()]
-    .map(([login, state]) => ({ login, state }))
+    .map(([login, { state }]) => ({ login, state }))
     .sort((a, b) => a.login.localeCompare(b.login))
 }
 
