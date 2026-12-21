@@ -74,6 +74,18 @@ export function useGraphView(projectId: () => string) {
     state.value.patchQueue(queue)
   }
 
+  async function updateQueuedOp(id: string, op: PendingOp) {
+    state.value.setError(null)
+    const queue = await rpc.$call('ghfs:update-queue-op', projectId(), id, op)
+    state.value.patchQueue(queue)
+  }
+
+  async function removeQueuedOp(id: string) {
+    state.value.setError(null)
+    const queue = await rpc.$call('ghfs:remove-queue-op', projectId(), id)
+    state.value.patchQueue(queue)
+  }
+
   async function queueLabel(number: number, label: string) {
     try {
       await queueLabelOp({ action: 'add-labels', number, labels: [label] })
@@ -112,6 +124,8 @@ export function useGraphView(projectId: () => string) {
     findDuplicates,
     queueLabel,
     queueLabelOp,
+    updateQueuedOp,
+    removeQueuedOp,
     queueCloseAsDuplicate,
     itemRoute,
     listRoute,

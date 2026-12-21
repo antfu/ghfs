@@ -48,6 +48,22 @@ const filteredLabels = computed(() => {
 })
 const editingLabel = computed(() => labels.value.find(label => label.name === editingName.value) ?? null)
 const pickerColor = computed(() => `#${normalizeColor(form.color) ?? '8b949e'}`)
+const pendingUpdateEntry = computed(() => {
+  if (mode.value !== 'edit' || !editingName.value)
+    return null
+  return findPendingUpdateEntry(editingName.value)
+})
+const pendingUpdate = computed(() => {
+  const op = pendingUpdateEntry.value?.op
+  return op?.action === 'update-label' ? op : null
+})
+const pendingOldName = computed(() => pendingUpdate.value?.newName ? editingLabel.value?.name : undefined)
+const pendingOldColor = computed(() => pendingUpdate.value?.color ? editingLabel.value?.color.toLowerCase() : undefined)
+const pendingOldDescription = computed(() => {
+  if (pendingUpdate.value?.description === undefined)
+    return undefined
+  return editingLabel.value?.description || '(no description)'
+})
 
 watch(() => [open.value, props.initialLabel] as const, ([isOpen, labelName]) => {
   if (!isOpen)
@@ -92,14 +108,22 @@ function startCreate() {
   focusName()
 }
 
+function findPendingUpdateEntry(name: string) {
+  return (state.payload.value?.queue.entries ?? []).find(
+    entry => entry.op.action === 'update-label' && entry.op.name === name,
+  ) ?? null
+}
+
 function startEdit(name: string) {
   const label = labels.value.find(entry => entry.name === name)
   if (!label)
     return
+  const queued = findPendingUpdateEntry(name)?.op
+  const pending = queued?.action === 'update-label' ? queued : null
   editingName.value = name
-  form.name = label.name
-  form.color = label.color.toLowerCase()
-  form.description = label.description ?? ''
+  form.name = pending?.newName ?? label.name
+  form.color = (pending?.color ?? label.color).toLowerCase()
+  form.description = pending?.description !== undefined ? (pending.description ?? '') : (label.description ?? '')
   formError.value = null
   queuedMessage.value = null
   mode.value = 'edit'
@@ -183,14 +207,50 @@ async function submitForm() {
   if (description !== originalDescription)
     updates.description = description || null
   if (Object.keys(updates).length === 0) {
+    const pending = pendingUpdateEntry.value
+    if (pending) {
+      await replacePendingUpdate(null, `Removed queued update for "${original.name}".`)
+      return
+    }
     formError.value = 'No changes to queue.'
     return
   }
-  await queueOp({
+  const op: PendingOp = {
     action: 'update-label',
     name: original.name,
     ...updates,
-  }, `Queued update label "${original.name}".`)
+  }
+  if (pendingUpdateEntry.value) {
+    await replacePendingUpdate(op, `Queued update label "${original.name}".`)
+    return
+  }
+  await queueOp(op, `Queued update label "${original.name}".`)
+}
+
+async function replacePendingUpdate(op: PendingOp | null, message: string) {
+  const entry = pendingUpdateEntry.value
+  if (!entry)
+    return
+  saving.value = true
+  formError.value = null
+  try {
+    if (op && entry.source === 'execute.yml') {
+      await graph.updateQueuedOp(entry.id, op)
+    }
+    else {
+      await graph.removeQueuedOp(entry.id)
+      if (op)
+        await graph.queueLabelOp(op)
+    }
+    queuedMessage.value = message
+    backToList()
+  }
+  catch (error) {
+    formError.value = (error as Error).message
+  }
+  finally {
+    saving.value = false
+  }
 }
 
 async function submitDelete() {
@@ -272,7 +332,13 @@ async function submitDelete() {
     >
       <div class="text-sm font-medium">{{ mode === 'create' ? 'New label' : 'Edit label' }}</div>
       <label class="flex flex-col gap-1 text-xs color-muted">
-        Name
+        <span class="flex items-center gap-1.5 min-w-0">
+          Name
+          <template v-if="pendingOldName">
+            <span class="font-mono color-muted">{{ pendingOldName }}</span>
+            <span class="shrink-0">→</span>
+          </template>
+        </span>
         <input
           ref="nameInput"
           v-model="form.name"
@@ -284,7 +350,14 @@ async function submitDelete() {
         >
       </label>
       <label class="flex flex-col gap-1 text-xs color-muted">
-        Color
+        <span class="flex items-center gap-1.5 min-w-0">
+          Color
+          <template v-if="pendingOldColor">
+            <span class="inline-block w-3 h-3 rounded-full border border-base shrink-0" :style="{ backgroundColor: `#${pendingOldColor}` }" />
+            <span class="font-mono color-muted">#{{ pendingOldColor }}</span>
+            <span class="shrink-0">→</span>
+          </template>
+        </span>
         <div class="flex items-center gap-2">
           <input
             type="color"
@@ -305,7 +378,13 @@ async function submitDelete() {
         </div>
       </label>
       <label class="flex flex-col gap-1 text-xs color-muted">
-        Description
+        <span class="flex items-center gap-1.5 min-w-0">
+          Description
+          <template v-if="pendingOldDescription !== undefined">
+            <span class="truncate italic">{{ pendingOldDescription }}</span>
+            <span class="shrink-0">→</span>
+          </template>
+        </span>
         <input
           v-model="form.description"
           type="text"
