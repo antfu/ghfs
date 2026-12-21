@@ -13,10 +13,10 @@ catalogs:
       specifier: ^1.8.1
       version: 1.8.1
     '@earendil-works/pi-agent-core':
-      specifier: ^1.4.0
+      specifier: 1.4.0
       version: 1.4.0
     '@earendil-works/pi-ai':
-      specifier: ^1.4.0
+      specifier: 1.4.0
       version: 1.4.0
     '@iconify-json/carbon':
       specifier: ^1.2.28
