@@ -11,7 +11,9 @@ import { resolveAuthToken } from '../../config/auth'
 import { getExecuteFile, getStorageDirAbsolute, resolveConfig } from '../../config/load'
 import { resolveRepo } from '../../config/repo'
 import { executePendingChanges, isExecuteCancelledError } from '../../execute'
+import { planPostRunSync } from '../../execute/post-run'
 import { appendExecutionResult, syncRepository } from '../../sync'
+import { loadSyncState } from '../../sync/state'
 import { countNoun, formatDuration } from '../../utils/format'
 import { ensureGitignoreEntry } from '../../utils/gitignore'
 import { describeCliOperation } from '../action-color'
@@ -187,18 +189,13 @@ export async function runExecuteCommand(
         await dependencies.appendExecutionResult(storageDirAbsolute, result)
         printFailedOperations(printer, result, resolvedRepo.repo)
 
-        const affectedNumbers = [...new Set(
-          result.details
-            .filter(detail => detail.status === 'applied')
-            .map(detail => detail.number),
-        )]
-
-        if (affectedNumbers.length > 0) {
+        const syncPlan = planPostRunSync(result, await loadSyncState(storageDirAbsolute))
+        if (syncPlan.numbers.length > 0 || syncPlan.refreshRepository) {
           const syncSummary = await dependencies.syncRepository({
             config,
             repo: resolvedRepo.repo,
             token: tokenForRun,
-            numbers: affectedNumbers,
+            numbers: syncPlan.numbers,
             reporter: printer.createSyncReporter(),
           })
           printPostRunSyncSummary(printer, syncSummary)
@@ -219,18 +216,13 @@ export async function runExecuteCommand(
   await dependencies.appendExecutionResult(storageDirAbsolute, result)
   printFailedOperations(printer, result, resolvedRepo?.repo || repoForRun || undefined)
 
-  const affectedNumbers = [...new Set(
-    result.details
-      .filter(detail => detail.status === 'applied')
-      .map(detail => detail.number),
-  )]
-
-  if (affectedNumbers.length > 0) {
+  const syncPlan = planPostRunSync(result, await loadSyncState(storageDirAbsolute))
+  if (syncPlan.numbers.length > 0 || syncPlan.refreshRepository) {
     const syncSummary = await dependencies.syncRepository({
       config,
       repo: resolvedRepo?.repo || repoForRun || '',
       token: tokenForRun,
-      numbers: affectedNumbers,
+      numbers: syncPlan.numbers,
       reporter: printer.createSyncReporter(),
     })
     printPostRunSyncSummary(printer, syncSummary)

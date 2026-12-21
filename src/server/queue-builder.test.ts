@@ -159,9 +159,31 @@ describe('buildQueueState', () => {
       executeFilePath: join(dir, 'execute.yml'),
     })
 
-    const entry = queue.entries.find(e => e.op.number === 7)
+    const entry = queue.entries.find(e => 'number' in e.op && e.op.number === 7)
     expect(entry).toBeDefined()
     expect(entry?.title).toBe('Needs cleanup')
+  })
+
+  it('builds repo-level label entries without an item number', async () => {
+    const dir = await createTempDir()
+    await writeFile(join(dir, 'execute.yml'), [
+      '- action: create-label',
+      '  name: bug',
+      '  color: d73a4a',
+      '- action: delete-label',
+      '  name: stale',
+      '',
+    ].join('\n'), 'utf8')
+
+    const queue = await buildQueueState({
+      storageDirAbsolute: dir,
+      executeFilePath: join(dir, 'execute.yml'),
+    })
+
+    expect(queue.entries).toHaveLength(2)
+    expect(queue.entries[0]?.op).toEqual({ action: 'create-label', name: 'bug', color: 'd73a4a' })
+    expect(queue.entries[0]?.title).toBeUndefined()
+    expect(queue.entries[1]?.op).toEqual({ action: 'delete-label', name: 'stale' })
   })
 
   it('assigns stable ids based on content and source', async () => {

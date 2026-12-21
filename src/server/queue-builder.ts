@@ -5,6 +5,7 @@ import { join } from 'pathe'
 import { EXECUTE_MD_FILE_NAME } from '../constants'
 import { readExecuteMdFile } from '../execute/sources/execute-md'
 import { loadPerItemSource } from '../execute/sources/per-item'
+import { isRepoLabelOp } from '../execute/types'
 import { readAndValidateExecuteFileWithSource } from '../execute/validate'
 import { loadSyncState } from '../sync/state'
 import { pathExists } from '../utils/fs'
@@ -25,13 +26,14 @@ export async function buildQueueState(options: BuildQueueStateOptions): Promise<
   ])
 
   const entries: QueueEntry[] = []
-  const titleOf = (op: PendingOp): string | undefined => syncState.items[String(op.number)]?.data.item.title
+  const titleOf = (op: PendingOp): string | undefined =>
+    isRepoLabelOp(op) ? undefined : syncState.items[String(op.number)]?.data.item.title
   for (const [index, op] of yml.ops.entries())
     entries.push(buildEntry(op, 'execute.yml', index, undefined, titleOf(op)))
   for (const [index, op] of md.ops.entries())
     entries.push(buildEntry(op, 'execute.md', index, undefined, titleOf(op)))
   for (const [index, op] of perItem.ops.entries()) {
-    const filePath = syncState.items[String(op.number)]?.filePath
+    const filePath = isRepoLabelOp(op) ? undefined : syncState.items[String(op.number)]?.filePath
     entries.push(buildEntry(op, 'per-item', index, filePath, titleOf(op)))
   }
 
@@ -61,7 +63,7 @@ async function readMdOps(path: string): Promise<{ ops: PendingOp[], warnings: st
 
 function buildEntry(op: PendingOp, source: QueueSource, index: number, filePath?: string, title?: string): QueueEntry {
   return {
-    id: hash({ source, index, action: op.action, number: op.number }),
+    id: hash({ source, index, action: op.action, number: isRepoLabelOp(op) ? undefined : op.number }),
     source,
     index,
     op,

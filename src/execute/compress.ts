@@ -1,4 +1,5 @@
-import type { MergeMethod, PendingLabelsOp, PendingLockOp, PendingMergeOp, PendingOp, PendingOpAiOrigin, PendingReactionOp, PendingReviewOp } from './types'
+import type { MergeMethod, PendingItemOp, PendingLabelsOp, PendingLockOp, PendingMergeOp, PendingOp, PendingOpAiOrigin, PendingReactionOp, PendingReviewOp } from './types'
+import { isRepoLabelOp } from './types'
 
 type LockReason = PendingLockOp['reason']
 type ReviewKind = PendingReviewOp['action']
@@ -103,7 +104,7 @@ function mergeIfUnchangedSince(current: string | undefined, next: string | undef
   }
 }
 
-function applyOp(state: ItemState, op: PendingOp): void {
+function applyOp(state: ItemState, op: PendingItemOp): void {
   state.ifUnchangedSince = mergeIfUnchangedSince(state.ifUnchangedSince, op.ifUnchangedSince)
 
   switch (op.action) {
@@ -386,13 +387,39 @@ function emit(number: number, state: ItemState): PendingOp[] {
  * - `add-comment` bodies dedupe.
  * - `lock`/`unlock` and `convert-to-draft`/`mark-ready-for-review` cancel when paired in that order.
  * - `ifUnchangedSince` is preserved as the earliest (most conservative) value across ops in the group.
+ * - Repo-level label admin ops are kept as-is and in order; they flush any pending item groups around them.
  *
  * Groups are emitted in the order their number first appeared in the input.
  */
 export function compressOps(ops: PendingOp[]): PendingOp[] {
-  const groups = new Map<number, { order: number, list: PendingOp[] }>()
+  const result: PendingOp[] = []
+  const groups = new Map<number, { order: number, list: PendingItemOp[] }>()
   let order = 0
+
+  const flushGroups = () => {
+    const sorted = [...groups.entries()].sort((a, b) => a[1].order - b[1].order)
+    for (const [number, { list }] of sorted) {
+      const state = createEmptyState()
+      const reactionOps: PendingReactionOp[] = []
+      for (const op of list) {
+        if (op.action === 'add-reaction' || op.action === 'remove-reaction')
+          reactionOps.push(op)
+        else
+          applyOp(state, op)
+      }
+      result.push(...emit(number, state))
+      result.push(...compressReactionOps(reactionOps))
+    }
+    groups.clear()
+    order = 0
+  }
+
   for (const op of ops) {
+    if (isRepoLabelOp(op)) {
+      flushGroups()
+      result.push(op)
+      continue
+    }
     let entry = groups.get(op.number)
     if (!entry) {
       entry = { order: order++, list: [] }
@@ -400,21 +427,7 @@ export function compressOps(ops: PendingOp[]): PendingOp[] {
     }
     entry.list.push(op)
   }
-
-  const sorted = [...groups.entries()].sort((a, b) => a[1].order - b[1].order)
-  const result: PendingOp[] = []
-  for (const [number, { list }] of sorted) {
-    const state = createEmptyState()
-    const reactionOps: PendingReactionOp[] = []
-    for (const op of list) {
-      if (op.action === 'add-reaction' || op.action === 'remove-reaction')
-        reactionOps.push(op)
-      else
-        applyOp(state, op)
-    }
-    result.push(...emit(number, state))
-    result.push(...compressReactionOps(reactionOps))
-  }
+  flushGroups()
   return result
 }
 

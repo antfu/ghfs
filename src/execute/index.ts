@@ -7,6 +7,7 @@ import { diagnostics } from '../logger'
 import { createRepositoryProvider } from '../providers/factory'
 import { ensureExecuteArtifacts } from './schema'
 import { loadExecuteSources } from './sources'
+import { isRepoLabelOp } from './types'
 
 export interface ExecutePrompts {
   selectOperations: (ops: PendingOp[]) => Promise<number[] | undefined>
@@ -138,9 +139,9 @@ export async function executePendingChanges(options: ExecuteOptions): Promise<Ex
         details: selected.map(({ op, index }) => ({
           op: index + 1,
           action: op.action,
-          number: op.number,
+          ...(isRepoLabelOp(op) ? { label: op.name } : { number: op.number }),
           status: 'planned',
-          message: describeExecutionAction(op.action, op.number),
+          message: describeOp(op),
         })),
       }
       options.reporter?.onComplete?.({ result })
@@ -171,10 +172,10 @@ export async function executePendingChanges(options: ExecuteOptions): Promise<Ex
         const detail: ExecutionResult['details'][number] = {
           op: index + 1,
           action: op.action,
-          number: op.number,
+          ...(isRepoLabelOp(op) ? { label: op.name } : { number: op.number }),
           target,
           status: 'applied',
-          message: describeExecutionAction(op.action, op.number),
+          message: describeOp(op),
         }
         details.push(detail)
         applied += 1
@@ -193,7 +194,7 @@ export async function executePendingChanges(options: ExecuteOptions): Promise<Ex
         const detail: ExecutionResult['details'][number] = {
           op: index + 1,
           action: op.action,
-          number: op.number,
+          ...(isRepoLabelOp(op) ? { label: op.name } : { number: op.number }),
           status: 'failed',
           message: (error as Error).message,
         }
@@ -241,7 +242,31 @@ async function persistRemainingOps(writeRemaining: (remainingIndexes: Set<number
   await writeRemaining(remainingIndexes)
 }
 
-async function applyOperation(provider: RepositoryProvider, op: PendingOp): Promise<IssueKind> {
+async function applyOperation(provider: RepositoryProvider, op: PendingOp): Promise<IssueKind | undefined> {
+  if (isRepoLabelOp(op)) {
+    switch (op.action) {
+      case 'create-label':
+        await provider.actionCreateLabel({
+          name: op.name,
+          color: op.color,
+          ...(op.description !== undefined ? { description: op.description } : {}),
+        })
+        break
+      case 'update-label':
+        await provider.actionUpdateLabel({
+          name: op.name,
+          ...(op.newName !== undefined ? { newName: op.newName } : {}),
+          ...(op.color !== undefined ? { color: op.color } : {}),
+          ...(op.description !== undefined ? { description: op.description } : {}),
+        })
+        break
+      case 'delete-label':
+        await provider.actionDeleteLabel(op.name)
+        break
+    }
+    return undefined
+  }
+
   const item = await provider.fetchItemSnapshot(op.number)
   const isPull = item.kind === 'pull'
 
@@ -426,6 +451,12 @@ function selectOperationsByIndexes(
 function ensurePullAction(action: PendingOp['action'], number: number, isPull: boolean): void {
   if (!isPull)
     throw diagnostics.GHFS0104({ action, issue: `#${number}` })
+}
+
+function describeOp(op: PendingOp): string {
+  if (isRepoLabelOp(op))
+    return `${op.action} ${op.name}`
+  return describeExecutionAction(op.action, op.number)
 }
 
 function describeExecutionAction(action: string, number: number): string {

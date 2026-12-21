@@ -7,6 +7,9 @@ import { parse, stringify } from 'yaml'
 import { diagnostics } from '../logger'
 import { isReactionContent, REACTION_CONTENTS } from '../utils/reactions'
 import { resolveActionName } from './actions'
+import { isRepoLabelOp } from './types'
+
+const LABEL_COLOR_RE = /^[\da-f]{6}$/i
 
 const LOCK_REASONS = ['resolved', 'off-topic', 'too heated', 'too-heated', 'spam'] as const
 const MERGE_METHOD_VALUES = ['squash', 'merge', 'rebase'] as const
@@ -24,13 +27,17 @@ const aiOriginSchema = v.object({
 })
 
 const executeOpSchema = v.looseObject({
-  number: v.number(),
+  number: v.optional(v.number()),
   action: v.string(),
   ifUnchangedSince: v.optional(v.string()),
   origin: v.optional(aiOriginSchema),
   title: v.optional(v.string()),
   body: v.optional(v.string()),
   labels: v.optional(v.array(v.string())),
+  name: v.optional(v.string()),
+  newName: v.optional(v.string()),
+  color: v.optional(v.string()),
+  description: v.optional(v.nullable(v.string())),
   assignees: v.optional(v.array(v.string())),
   milestone: v.optional(v.union([v.string(), v.number()])),
   reviewers: v.optional(v.array(v.string())),
@@ -112,7 +119,7 @@ export function validateExecuteRules(pending: PendingFile): string[] {
 function validateOperationRules(key: string, op: PendingOp): string[] {
   const errors: string[] = []
 
-  if (!Number.isInteger(op.number) || op.number <= 0)
+  if (!isRepoLabelOp(op) && (typeof op.number !== 'number' || !Number.isInteger(op.number) || op.number <= 0))
     errors.push(`${key}: number must be a positive integer`)
 
   switch (op.action) {
@@ -133,6 +140,33 @@ function validateOperationRules(key: string, op: PendingOp): string[] {
     case 'set-labels':
       if (!isStringArray(op.labels))
         errors.push(`${key}: ${op.action} requires labels[]`)
+      break
+
+    case 'create-label':
+      if (!isNonEmptyString(op.name))
+        errors.push(`${key}: create-label requires name`)
+      if (!isLabelColor(op.color))
+        errors.push(`${key}: create-label requires color as a 6-digit hex value`)
+      if (op.description !== undefined && typeof op.description !== 'string')
+        errors.push(`${key}: create-label description must be a string`)
+      break
+
+    case 'update-label':
+      if (!isNonEmptyString(op.name))
+        errors.push(`${key}: update-label requires name`)
+      if (op.newName === undefined && op.color === undefined && op.description === undefined)
+        errors.push(`${key}: update-label requires at least one of newName, color, or description`)
+      if (op.newName !== undefined && !isNonEmptyString(op.newName))
+        errors.push(`${key}: update-label newName must be a non-empty string`)
+      if (op.color !== undefined && !isLabelColor(op.color))
+        errors.push(`${key}: update-label color must be a 6-digit hex value`)
+      if (op.description !== undefined && op.description !== null && typeof op.description !== 'string')
+        errors.push(`${key}: update-label description must be a string or null`)
+      break
+
+    case 'delete-label':
+      if (!isNonEmptyString(op.name))
+        errors.push(`${key}: delete-label requires name`)
       break
 
     case 'add-assignees':
@@ -185,7 +219,7 @@ function validateOperationRules(key: string, op: PendingOp): string[] {
       break
   }
 
-  if (op.ifUnchangedSince && Number.isNaN(Date.parse(op.ifUnchangedSince)))
+  if (!isRepoLabelOp(op) && op.ifUnchangedSince && Number.isNaN(Date.parse(op.ifUnchangedSince)))
     errors.push(`${key}: ifUnchangedSince must be a valid datetime`)
 
   return errors
@@ -197,6 +231,10 @@ function isNonEmptyString(value: unknown): value is string {
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(entry => typeof entry === 'string') && value.length > 0
+}
+
+function isLabelColor(value: unknown): value is string {
+  return typeof value === 'string' && LABEL_COLOR_RE.test(value)
 }
 
 interface ExecuteInputOp extends Omit<ExecuteWritableOp, 'action'> {

@@ -54,11 +54,11 @@ describe('queue-writer', () => {
       '',
     ].join('\n'), 'utf8')
     const current = await buildQueueState({ storageDirAbsolute: dir, executeFilePath })
-    const target = current.entries.find(e => e.op.number === 1)!
+    const target = current.entries.find(e => 'number' in e.op && e.op.number === 1)!
 
     const next = await removeQueueOp({ storageDirAbsolute: dir, executeFilePath }, target.id)
     expect(next.entries).toHaveLength(1)
-    expect(next.entries[0].op.number).toBe(2)
+    expect(next.entries[0].op).toMatchObject({ number: 2 })
   })
 
   it('updateQueueOp replaces a yml entry', async () => {
@@ -103,7 +103,7 @@ describe('queue-writer', () => {
     const opts = { storageDirAbsolute: dir, executeFilePath }
     await addQueueOp(opts, { action: 'close', number: 5 })
     const after = await addQueueOp(opts, { action: 'close', number: 5 })
-    expect(after.entries.filter(e => e.op.number === 5)).toHaveLength(1)
+    expect(after.entries.filter(e => 'number' in e.op && e.op.number === 5)).toHaveLength(1)
   })
 
   it('cancels an existing close when reopen is added for the same number', async () => {
@@ -111,7 +111,7 @@ describe('queue-writer', () => {
     const opts = { storageDirAbsolute: dir, executeFilePath }
     await addQueueOp(opts, { action: 'close', number: 7 })
     const after = await addQueueOp(opts, { action: 'reopen', number: 7 })
-    expect(after.entries.filter(e => e.op.number === 7)).toHaveLength(0)
+    expect(after.entries.filter(e => 'number' in e.op && e.op.number === 7)).toHaveLength(0)
   })
 
   it('cancels an existing reopen when close is added for the same number', async () => {
@@ -119,7 +119,7 @@ describe('queue-writer', () => {
     const opts = { storageDirAbsolute: dir, executeFilePath }
     await addQueueOp(opts, { action: 'reopen', number: 8 })
     const after = await addQueueOp(opts, { action: 'close', number: 8 })
-    expect(after.entries.filter(e => e.op.number === 8)).toHaveLength(0)
+    expect(after.entries.filter(e => 'number' in e.op && e.op.number === 8)).toHaveLength(0)
   })
 
   it('replaces an existing set-title with the latest value for the same number', async () => {
@@ -127,7 +127,7 @@ describe('queue-writer', () => {
     const opts = { storageDirAbsolute: dir, executeFilePath }
     await addQueueOp(opts, { action: 'set-title', number: 3, title: 'First' })
     const after = await addQueueOp(opts, { action: 'set-title', number: 3, title: 'Second' })
-    const ops = after.entries.filter(e => e.op.number === 3)
+    const ops = after.entries.filter(e => 'number' in e.op && e.op.number === 3)
     expect(ops).toHaveLength(1)
     expect(ops[0].op).toMatchObject({ action: 'set-title', title: 'Second' })
   })
@@ -137,7 +137,7 @@ describe('queue-writer', () => {
     const opts = { storageDirAbsolute: dir, executeFilePath }
     await addQueueOp(opts, { action: 'add-comment', number: 11, body: 'first' })
     const after = await addQueueOp(opts, { action: 'add-comment', number: 11, body: 'second' })
-    const ops = after.entries.filter(e => e.op.number === 11 && e.op.action === 'add-comment')
+    const ops = after.entries.filter(e => 'number' in e.op && e.op.number === 11 && e.op.action === 'add-comment')
     expect(ops).toHaveLength(2)
   })
 })

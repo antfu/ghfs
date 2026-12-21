@@ -9,6 +9,7 @@ import process from 'node:process'
 import { isAbsolute, join, resolve } from 'pathe'
 import { resolveAiSettings } from '../../ai/runtime'
 import { executePendingChanges } from '../../execute'
+import { planPostRunSync } from '../../execute/post-run'
 import { diagnostics } from '../../logger'
 import { GHFS_VERSION } from '../../meta'
 import { forceSyncStorage } from '../../server/force-sync'
@@ -328,13 +329,10 @@ export async function executeQueue(ctx: ProjectContext, options: ExecuteTriggerO
 
     try {
       await appendExecutionResult(ctx.storageDirAbsolute, result)
-      const affectedNumbers = [...new Set(
-        result.details
-          .filter(detail => detail.status === 'applied')
-          .map(detail => detail.number),
-      )]
-      if (affectedNumbers.length > 0)
-        await runSyncWithReporter(ctx, { numbers: affectedNumbers })
+      const syncState = await loadSyncState(ctx.storageDirAbsolute)
+      const syncPlan = planPostRunSync(result, syncState)
+      if (syncPlan.numbers.length > 0 || syncPlan.refreshRepository)
+        await runSyncWithReporter(ctx, { numbers: syncPlan.numbers })
     }
     catch (syncError) {
       const message = syncError instanceof Error ? syncError.message : String(syncError)

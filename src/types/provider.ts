@@ -229,6 +229,20 @@ export interface ProviderLabel {
   default: boolean
 }
 
+export interface ProviderLabelCreateInput {
+  name: string
+  color: string
+  description?: string
+}
+
+export interface ProviderLabelUpdateInput {
+  name: string
+  newName?: string
+  color?: string
+  /** `null` clears the description. */
+  description?: string | null
+}
+
 export interface ProviderAuthenticatedUser {
   login: string
   name: string | null
@@ -303,6 +317,9 @@ export interface RepositoryProvider {
   actionAddLabels: (number: number, labels: string[]) => Promise<void>
   actionRemoveLabels: (number: number, labels: string[]) => Promise<void>
   actionSetLabels: (number: number, labels: string[]) => Promise<void>
+  actionCreateLabel: (input: ProviderLabelCreateInput) => Promise<void>
+  actionUpdateLabel: (input: ProviderLabelUpdateInput) => Promise<void>
+  actionDeleteLabel: (name: string) => Promise<void>
   actionAddAssignees: (number: number, assignees: string[]) => Promise<void>
   actionRemoveAssignees: (number: number, assignees: string[]) => Promise<void>
   actionSetAssignees: (number: number, assignees: string[]) => Promise<void>

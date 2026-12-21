@@ -186,6 +186,17 @@ describe('compressOps', () => {
     ])
   })
 
+  it('preserves repo-level label ops in order without compressing them', () => {
+    const ops: PendingOp[] = [
+      { action: 'create-label', name: 'bug', color: 'd73a4a' },
+      { action: 'add-labels', number: 1, labels: ['bug'] },
+      { action: 'update-label', name: 'bug', color: 'cf222e' },
+      { action: 'update-label', name: 'bug', newName: 'defect' },
+      { action: 'delete-label', name: 'defect' },
+    ]
+    expect(compressOps(ops)).toEqual(ops)
+  })
+
   it('passes through a single reaction op', () => {
     const ops: PendingOp[] = [
       { action: 'add-reaction', number: 9, reaction: 'heart' },

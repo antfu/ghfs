@@ -8,6 +8,8 @@ import type {
   ProviderItem,
   ProviderItemSnapshot,
   ProviderLabel,
+  ProviderLabelCreateInput,
+  ProviderLabelUpdateInput,
   ProviderLockReason,
   ProviderMilestone,
   ProviderPullMetadata,
@@ -81,6 +83,9 @@ export function createGitHubProvider(options: CreateGitHubProviderOptions): Repo
     actionAddLabels: (number, labels) => actionAddLabels(octokit, owner, repo, number, labels, bumpRequestCount),
     actionRemoveLabels: (number, labels) => actionRemoveLabels(octokit, owner, repo, number, labels, bumpRequestCount),
     actionSetLabels: (number, labels) => actionSetLabels(octokit, owner, repo, number, labels, bumpRequestCount),
+    actionCreateLabel: input => actionCreateLabel(octokit, owner, repo, input, bumpRequestCount),
+    actionUpdateLabel: input => actionUpdateLabel(octokit, owner, repo, input, bumpRequestCount),
+    actionDeleteLabel: name => actionDeleteLabel(octokit, owner, repo, name, bumpRequestCount),
     actionAddAssignees: (number, assignees) => actionAddAssignees(octokit, owner, repo, number, assignees, bumpRequestCount),
     actionRemoveAssignees: (number, assignees) => actionRemoveAssignees(octokit, owner, repo, number, assignees, bumpRequestCount),
     actionSetAssignees: (number, assignees) => actionSetAssignees(octokit, owner, repo, number, assignees, bumpRequestCount),
@@ -701,6 +706,52 @@ async function actionSetLabels(
   await ensureLabelsExist(octokit, owner, repo, labels, bumpRequestCount)
   bumpRequestCount()
   await octokit.rest.issues.setLabels({ owner, repo, issue_number: number, labels })
+}
+
+async function actionCreateLabel(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  input: ProviderLabelCreateInput,
+  bumpRequestCount: BumpRequestCount,
+): Promise<void> {
+  bumpRequestCount()
+  await octokit.rest.issues.createLabel({
+    owner,
+    repo,
+    name: input.name,
+    color: input.color,
+    ...(input.description !== undefined ? { description: input.description } : {}),
+  })
+}
+
+async function actionUpdateLabel(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  input: ProviderLabelUpdateInput,
+  bumpRequestCount: BumpRequestCount,
+): Promise<void> {
+  bumpRequestCount()
+  await octokit.rest.issues.updateLabel({
+    owner,
+    repo,
+    name: input.name,
+    ...(input.newName !== undefined ? { new_name: input.newName } : {}),
+    ...(input.color !== undefined ? { color: input.color } : {}),
+    ...(input.description !== undefined ? { description: input.description ?? '' } : {}),
+  })
+}
+
+async function actionDeleteLabel(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  name: string,
+  bumpRequestCount: BumpRequestCount,
+): Promise<void> {
+  bumpRequestCount()
+  await octokit.rest.issues.deleteLabel({ owner, repo, name })
 }
 
 async function ensureLabelsExist(

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { diagnostics, formatInline } from '../../logger'
 import { pathExists } from '../../utils/fs'
 import { resolveActionName } from '../actions'
+import { isRepoLabelOp } from '../types'
 
 const MULTI_SIMPLE_ACTIONS = new Set<PendingSimpleOp['action']>([
   'close',
@@ -129,7 +130,10 @@ export function stringifyExecuteMd(parsed: ExecuteMdParsed, remainingOpIndexes: 
 
     const numbers = line.opIndexes
       .filter(index => remainingOpIndexes.has(index))
-      .map(index => parsed.ops[index]?.number)
+      .map((index) => {
+        const op = parsed.ops[index]
+        return op && !isRepoLabelOp(op) ? op.number : undefined
+      })
       .filter((value): value is number => typeof value === 'number')
 
     if (numbers.length > 0)
