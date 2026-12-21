@@ -46,6 +46,11 @@ export interface ProviderComment {
 
 export type ProviderReviewDecision = 'approved' | 'changes_requested' | 'review_required'
 
+export interface ProviderReviewerState {
+  login: string
+  state: ProviderReviewState
+}
+
 export interface ProviderPullMetadata {
   isDraft: boolean
   merged: boolean
@@ -70,6 +75,11 @@ export interface ProviderPullMetadata {
    * signal (no reviews submitted and no reviewers requested).
    */
   reviewDecision?: ProviderReviewDecision | null
+  /**
+   * Latest review state per reviewer, from GitHub's `latestReviews`
+   * connection. Empty when there are no reviews or the lookup failed.
+   */
+  reviewerStates?: ProviderReviewerState[]
 }
 
 export interface ProviderReviewComment {

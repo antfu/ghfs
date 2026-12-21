@@ -53,7 +53,7 @@ export async function prepareIssueCandidateSync(context: SyncContext, issue: Pro
   const needsDetails = shouldSyncPrDetails(context.config.sync, kind, state)
   const hasCanonicalData = Boolean(
     tracked?.data
-    && (kind !== 'pull' || tracked.data.pull)
+    && (kind !== 'pull' || (tracked.data.pull && Array.isArray(tracked.data.pull.reviewerStates)))
     && (!needsDetails || (tracked.data.timeline && (kind !== 'pull' || (tracked.data.commits && tracked.data.reviewComments)))),
   )
   const shouldRefetch = !tracked || tracked.lastUpdatedAt !== issue.updatedAt || !hasCanonicalData
