@@ -139,7 +139,7 @@ export async function executePendingChanges(options: ExecuteOptions): Promise<Ex
         details: selected.map(({ op, index }) => ({
           op: index + 1,
           action: op.action,
-          ...(isRepoLabelOp(op) ? { label: op.name } : { number: op.number }),
+          ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
           status: 'planned',
           message: describeOp(op),
         })),
@@ -172,7 +172,7 @@ export async function executePendingChanges(options: ExecuteOptions): Promise<Ex
         const detail: ExecutionResult['details'][number] = {
           op: index + 1,
           action: op.action,
-          ...(isRepoLabelOp(op) ? { label: op.name } : { number: op.number }),
+          ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
           target,
           status: 'applied',
           message: describeOp(op),
@@ -194,7 +194,7 @@ export async function executePendingChanges(options: ExecuteOptions): Promise<Ex
         const detail: ExecutionResult['details'][number] = {
           op: index + 1,
           action: op.action,
-          ...(isRepoLabelOp(op) ? { label: op.name } : { number: op.number }),
+          ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
           status: 'failed',
           message: (error as Error).message,
         }
@@ -231,6 +231,15 @@ export async function executePendingChanges(options: ExecuteOptions): Promise<Ex
     options.reporter?.onError?.({ error })
     throw error
   }
+}
+
+/** Label name an op affects after it runs; renames report the new name so post-run sync matches items. */
+function affectedLabelName(op: PendingOp): string {
+  if (op.action === 'update-label' && op.newName !== undefined)
+    return op.newName
+  if (isRepoLabelOp(op))
+    return op.name
+  throw new Error('Expected a repo-level label op')
 }
 
 async function persistRemainingOps(writeRemaining: (remainingIndexes: Set<number>) => Promise<void>, allOps: PendingOp[], appliedIndexes: Set<number>): Promise<void> {

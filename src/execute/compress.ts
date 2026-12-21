@@ -1,4 +1,4 @@
-import type { MergeMethod, PendingItemOp, PendingLabelsOp, PendingLockOp, PendingMergeOp, PendingOp, PendingOpAiOrigin, PendingReactionOp, PendingReviewOp } from './types'
+import type { MergeMethod, PendingItemOp, PendingLabelsOp, PendingLockOp, PendingMergeOp, PendingOp, PendingOpAiOrigin, PendingReactionOp, PendingRepoLabelOp, PendingReviewOp, PendingUpdateLabelOp } from './types'
 import { isRepoLabelOp } from './types'
 
 type LockReason = PendingLockOp['reason']
@@ -387,13 +387,16 @@ function emit(number: number, state: ItemState): PendingOp[] {
  * - `add-comment` bodies dedupe.
  * - `lock`/`unlock` and `convert-to-draft`/`mark-ready-for-review` cancel when paired in that order.
  * - `ifUnchangedSince` is preserved as the earliest (most conservative) value across ops in the group.
- * - Repo-level label admin ops are kept as-is and in order; they flush any pending item groups around them.
+ * - Repo-level label admin ops keep their order and flush pending item groups around them.
+ *   `update-label` ops for the same label (including its renamed names) merge into one, and a
+ *   `delete-label` cancels a pending update for that label and deletes the original name.
  *
  * Groups are emitted in the order their number first appeared in the input.
  */
 export function compressOps(ops: PendingOp[]): PendingOp[] {
   const result: PendingOp[] = []
   const groups = new Map<number, { order: number, list: PendingItemOp[] }>()
+  const pendingLabelUpdates: PendingLabelUpdates = []
   let order = 0
 
   const flushGroups = () => {
@@ -417,7 +420,7 @@ export function compressOps(ops: PendingOp[]): PendingOp[] {
   for (const op of ops) {
     if (isRepoLabelOp(op)) {
       flushGroups()
-      result.push(op)
+      applyRepoLabelOp(op, result, pendingLabelUpdates)
       continue
     }
     let entry = groups.get(op.number)
@@ -429,6 +432,49 @@ export function compressOps(ops: PendingOp[]): PendingOp[] {
   }
   flushGroups()
   return result
+}
+
+type PendingLabelUpdates = Array<{ op: PendingUpdateLabelOp, originalName: string, aliases: Set<string> }>
+
+/** Appends a repo-level label op, folding repeated updates of the same label and deletes of a pending update. */
+function applyRepoLabelOp(op: PendingRepoLabelOp, result: PendingOp[], pendingLabelUpdates: PendingLabelUpdates): void {
+  if (op.action === 'update-label') {
+    const existing = pendingLabelUpdates.find(update => update.aliases.has(op.name))
+    if (existing) {
+      if (op.newName !== undefined)
+        existing.op.newName = op.newName
+      if (op.color !== undefined)
+        existing.op.color = op.color
+      if (op.description !== undefined)
+        existing.op.description = op.description
+      if (existing.op.newName === existing.originalName)
+        delete existing.op.newName
+      existing.aliases.add(op.name)
+      if (existing.op.newName !== undefined)
+        existing.aliases.add(existing.op.newName)
+      return
+    }
+    const copy: PendingUpdateLabelOp = { ...op }
+    const aliases = new Set<string>([copy.name])
+    if (copy.newName !== undefined)
+      aliases.add(copy.newName)
+    result.push(copy)
+    pendingLabelUpdates.push({ op: copy, originalName: copy.name, aliases })
+    return
+  }
+  if (op.action === 'delete-label') {
+    const existingIndex = pendingLabelUpdates.findIndex(update => update.aliases.has(op.name))
+    const existing = existingIndex >= 0 ? pendingLabelUpdates[existingIndex] : undefined
+    if (existing) {
+      pendingLabelUpdates.splice(existingIndex, 1)
+      const resultIndex = result.indexOf(existing.op)
+      if (resultIndex >= 0)
+        result.splice(resultIndex, 1)
+      result.push({ action: 'delete-label', name: existing.originalName })
+      return
+    }
+  }
+  result.push(op)
 }
 
 /**

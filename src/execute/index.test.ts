@@ -528,7 +528,7 @@ describe('executePendingChanges', () => {
     expect(fetchItemSnapshot).not.toHaveBeenCalled()
     expect(result.details).toEqual([
       { op: 1, action: 'create-label', label: 'bug', target: undefined, status: 'applied', message: 'create-label bug' },
-      { op: 2, action: 'update-label', label: 'bug', target: undefined, status: 'applied', message: 'update-label bug' },
+      { op: 2, action: 'update-label', label: 'defect', target: undefined, status: 'applied', message: 'update-label bug' },
       { op: 3, action: 'delete-label', label: 'defect', target: undefined, status: 'applied', message: 'delete-label defect' },
     ])
     expect(actionCreateLabel).toHaveBeenCalledWith({ name: 'bug', color: 'd73a4a' })
