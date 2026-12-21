@@ -24,7 +24,6 @@ const oldChipColor = computed(() => originalLabel.value?.color ?? props.color)
 const newChipColor = computed(() => props.color ?? originalLabel.value?.color)
 const oldChipStyle = computed(() => oldChipColor.value ? labelStyle(oldChipColor.value, isDark.value) : undefined)
 const newChipStyle = computed(() => newChipColor.value ? labelStyle(newChipColor.value, isDark.value) : undefined)
-const colorChanged = computed(() => Boolean(props.color && originalLabel.value && originalLabel.value.color.toLowerCase() !== props.color.toLowerCase()))
 const descriptionChanged = computed(() => props.description !== undefined)
 const oldDescriptionText = computed(() => formatDescription(originalLabel.value?.description ?? ''))
 const descriptionText = computed(() => {
@@ -48,39 +47,25 @@ function formatDescription(value: string): string {
           v-if="name"
           class="inline-flex items-center rounded-full border px-2 py-0.5 font-medium leading-none"
           :style="oldChipStyle"
+          :title="oldChipColor ? `#${oldChipColor}` : undefined"
         >{{ name }}</span>
-        <template v-if="newName">
+        <template v-if="newName || color">
           <span class="color-muted">→</span>
           <span
             class="inline-flex items-center rounded-full border px-2 py-0.5 font-medium leading-none"
             :style="newChipStyle"
-          >{{ newName }}</span>
+            :title="newChipColor ? `#${newChipColor}` : undefined"
+          >{{ newName || name }}</span>
         </template>
       </div>
-      <div class="flex flex-col gap-1 pl-2 border-l-2 border-base">
-        <div v-if="color" class="flex flex-wrap items-center gap-1.5 color-muted">
-          <span class="w-16 shrink-0">Color</span>
-          <template v-if="colorChanged && originalLabel">
-            <span class="inline-flex items-center gap-1">
-              <span class="inline-block w-3 h-3 rounded-full border border-base" :style="{ backgroundColor: `#${originalLabel.color}` }" />
-              #{{ originalLabel.color }}
-            </span>
-            <span>→</span>
-            <span class="inline-flex items-center gap-1">
-              <span class="inline-block w-3 h-3 rounded-full border border-base" :style="{ backgroundColor: `#${color}` }" />
-              #{{ color }}
-            </span>
-          </template>
-          <span v-else class="inline-flex items-center gap-1">
-            <span class="inline-block w-3 h-3 rounded-full border border-base" :style="{ backgroundColor: `#${color}` }" />
-            #{{ color }}
+      <div v-if="descriptionChanged" class="flex items-start gap-1.5 pl-2 border-l-2 border-base">
+        <span class="w-16 shrink-0 color-muted">Description</span>
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <span class="italic color-muted">{{ oldDescriptionText }}</span>
+          <span class="flex items-start gap-1 italic">
+            <span class="not-italic color-muted">→</span>
+            <span class="min-w-0">{{ descriptionText }}</span>
           </span>
-        </div>
-        <div v-if="descriptionChanged" class="flex flex-wrap items-start gap-1.5 color-muted">
-          <span class="w-16 shrink-0">Description</span>
-          <span class="italic">{{ oldDescriptionText }}</span>
-          <span>→</span>
-          <span class="italic">{{ descriptionText }}</span>
         </div>
       </div>
     </template>
@@ -99,7 +84,7 @@ function formatDescription(value: string): string {
         </div>
         <div v-if="descriptionText !== undefined" class="flex items-start gap-1.5 color-muted">
           <span class="w-16 shrink-0">Description</span>
-          <span class="italic">{{ descriptionText }}</span>
+          <span class="min-w-0 italic">{{ descriptionText }}</span>
         </div>
       </div>
     </template>
