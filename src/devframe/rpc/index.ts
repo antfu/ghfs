@@ -4,6 +4,7 @@ import { capabilities } from './capabilities'
 import { checkRemote } from './check-remote'
 import { clearQueue } from './clear-queue'
 import { credentials, setCredentials } from './credentials'
+import { editorOptions } from './editor-options'
 import { executeQueue } from './execute-queue'
 import { findDuplicates } from './find-duplicates'
 import { forceSync } from './force-sync'
@@ -30,6 +31,7 @@ import { initialPayload } from './initial-payload'
 import { listProjects } from './list-projects'
 import { openFolder } from './open-folder'
 import { openInEditor } from './open-in-editor'
+import { openProjectInEditor } from './open-project-in-editor'
 import { projectActivity } from './project-activity'
 import { queueState } from './queue-state'
 import { removeQueueOp } from './remove-queue-op'
@@ -62,6 +64,8 @@ export const rpcFunctions = [
   findDuplicates,
   checkRemote,
   openInEditor,
+  openProjectInEditor,
+  editorOptions,
   openFolder,
   saveUiState,
   getPullPatch,
