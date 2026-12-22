@@ -189,6 +189,7 @@ function scoreCommand(cmd: Command, query: string): number {
     width="w-[min(92vw,40rem)]"
     max-height="max-h-[70vh]"
     hide-close
+    top-layer
     data-testid="command-palette"
   >
     <template #header>
