@@ -112,6 +112,28 @@ describe('loadPerItemSource', () => {
     ])
   })
 
+  it('does not queue set-title for a title with trailing whitespace', async () => {
+    const dir = await createTempDir()
+    await mkdir(join(dir, 'issues'), { recursive: true })
+    await saveSyncState(dir, createSyncState({
+      title: 'Title with trailing space ',
+    }))
+
+    await writeFile(join(dir, 'issues/00001-issue.md'), [
+      '---',
+      'title: "Title with trailing space "',
+      'state: open',
+      'labels: []',
+      'assignees: []',
+      'milestone: null',
+      '---',
+      '',
+    ].join('\n'), 'utf8')
+
+    const source = await loadPerItemSource(dir)
+    expect(source.ops).toEqual([])
+  })
+
   it('emits warnings for missing markdown and invalid frontmatter', async () => {
     const dir = await createTempDir()
     await mkdir(join(dir, 'issues'), { recursive: true })
@@ -126,7 +148,7 @@ describe('loadPerItemSource', () => {
   })
 })
 
-function createSyncState(overrides: Partial<{ state: 'open' | 'closed', labels: string[], milestone: string | null }> = {}): SyncState {
+function createSyncState(overrides: Partial<{ state: 'open' | 'closed', labels: string[], milestone: string | null, title: string }> = {}): SyncState {
   return {
     version: 2,
     executions: [],
@@ -146,7 +168,7 @@ function createSyncState(overrides: Partial<{ state: 'open' | 'closed', labels: 
             updatedAt: '2026-01-01T00:00:00.000Z',
             createdAt: '2026-01-01T00:00:00.000Z',
             closedAt: null,
-            title: 'Old title',
+            title: overrides.title ?? 'Old title',
             body: 'Body',
             author: 'user',
             labels: overrides.labels ?? [],
