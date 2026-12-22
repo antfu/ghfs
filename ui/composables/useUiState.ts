@@ -2,6 +2,7 @@ import { reactive, ref } from 'vue'
 import type { SeenEntry, UiState, UserOverride } from '#ghfs/server-types'
 import { useDebounceFn } from '@vueuse/core'
 import { diagnostics } from '../utils/logger'
+import { useAppState } from './useAppState'
 import { useRpc } from './useRpc'
 
 type PrTabId = 'conversation' | 'commits' | 'changes'
@@ -9,34 +10,53 @@ type PrTabId = 'conversation' | 'commits' | 'changes'
 const uiState = reactive<UiState>({ drafts: {} })
 const helpOpen = ref(false)
 const labelEditorOpen = ref(false)
-let hydrated = false
-let saveFn: (() => void) | null = null
+const hydratedProjects = new Set<string>()
+const savers = new Map<string, (state: UiState) => void>()
 let activeProjectId: string | null = null
 
-function ensureSaver(): () => void {
-  if (saveFn)
-    return saveFn
+function snapshotUiState(): UiState {
+  return {
+    drafts: { ...uiState.drafts },
+    listPaneSize: uiState.listPaneSize,
+    lastPrTab: uiState.lastPrTab,
+    userOverride: uiState.userOverride ? { ...uiState.userOverride } : undefined,
+    autoSyncIntervalMs: uiState.autoSyncIntervalMs,
+    swrSyncEnabled: uiState.swrSyncEnabled,
+    swrCacheTimeoutMs: uiState.swrCacheTimeoutMs,
+    todos: uiState.todos ? [...uiState.todos] : undefined,
+    ignored: uiState.ignored ? [...uiState.ignored] : undefined,
+    seenHistory: uiState.seenHistory ? { ...uiState.seenHistory } : undefined,
+  }
+}
+
+function saverFor(projectId: string): (state: UiState) => void {
+  let fn = savers.get(projectId)
+  if (fn)
+    return fn
   const rpc = useRpc()
-  const fn = useDebounceFn(() => {
-    if (!hydrated || !activeProjectId)
-      return
-    rpc.$call('ghfs:save-ui-state', activeProjectId, {
-      drafts: { ...uiState.drafts },
-      listPaneSize: uiState.listPaneSize,
-      lastPrTab: uiState.lastPrTab,
-      userOverride: uiState.userOverride ? { ...uiState.userOverride } : undefined,
-      autoSyncIntervalMs: uiState.autoSyncIntervalMs,
-      swrSyncEnabled: uiState.swrSyncEnabled,
-      swrCacheTimeoutMs: uiState.swrCacheTimeoutMs,
-      todos: uiState.todos ? [...uiState.todos] : undefined,
-      ignored: uiState.ignored ? [...uiState.ignored] : undefined,
-      seenHistory: uiState.seenHistory ? { ...uiState.seenHistory } : undefined,
-    }).catch((error) => {
-      diagnostics.GHFS0900({ detail: String((error as Error)?.message ?? error), cause: error })
-    })
+  fn = useDebounceFn((state: UiState) => {
+    rpc.$call('ghfs:save-ui-state', projectId, state)
+      .then(() => {
+        const bucket = useAppState(projectId)
+        const payload = bucket.payload.value
+        if (payload)
+          bucket.setPayload({ ...payload, uiState: state })
+      })
+      .catch((error) => {
+        diagnostics.GHFS0900({ detail: String((error as Error)?.message ?? error), cause: error })
+      })
   }, 700)
-  saveFn = fn
+  savers.set(projectId, fn)
   return fn
+}
+
+function ensureSaver(): () => void {
+  return () => {
+    const projectId = activeProjectId
+    if (!projectId || !hydratedProjects.has(projectId))
+      return
+    saverFor(projectId)(snapshotUiState())
+  }
 }
 
 function normalizePrTab(value: unknown): PrTabId | undefined {
@@ -76,7 +96,7 @@ export function useUiState() {
     uiState.seenHistory = next?.seenHistory && typeof next.seenHistory === 'object'
       ? { ...next.seenHistory }
       : undefined
-    hydrated = true
+    hydratedProjects.add(projectId)
   }
 
   function setUserOverride(next: UserOverride | null): void {
