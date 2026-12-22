@@ -180,7 +180,7 @@ function parseFrontmatter(raw: string): PerItemFields | undefined {
 
   const data = parsed as Record<string, unknown>
   const title = typeof data.title === 'string' && data.title.trim().length > 0
-    ? data.title.trim()
+    ? data.title
     : undefined
   const state = data.state === 'open' || data.state === 'closed'
     ? data.state
