@@ -85,15 +85,17 @@ export default defineConfig({
       'btn-toggle-pill-off': 'border-base bg-base color-muted hover:color-base hover:border-active hover:bg-active',
 
       'badge': 'inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-medium leading-none',
-      'kbd': 'inline-flex items-center justify-center h-4 min-w-4 px-1.5 rounded border border-base bg-secondary font-mono text-[10px] color-muted leading-none shadow-[inset_0_-1px_0_0_#8882]',
+      'kbd': 'inline-flex items-center justify-center h-4 min-w-4 px-1.5 rounded border border-base bg-secondary font-mono text-[0.625rem] color-muted leading-none shadow-[inset_0_-1px_0_0_#8882]',
       'kbd-chord': 'color-active border-primary-500/50 bg-primary-500/15!',
 
       'tab-trigger': 'px-3 py-2 -mb-px flex items-center gap-1.5 text-sm color-muted border-b-2 border-transparent hover:color-active data-[state=active]:color-active data-[state=active]:border-primary-500 dark:data-[state=active]:border-primary-400 transition rounded-t outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40',
-      'tab-count': 'inline-flex items-center px-1.5 min-w-5 h-5 rounded-full bg-#8881 text-[10px] font-mono color-muted tabular-nums',
+      'tab-count': 'inline-flex items-center px-1.5 min-w-5 h-5 rounded-full bg-#8881 text-[0.625rem] font-mono color-muted tabular-nums',
 
       'panel-active': 'relative before:(content-[""] absolute inset-0.5px blur-1.5px border border-primary-400/50 dark:border-primary-300/50 pointer-events-none z-100)',
       'hover-fade': 'op0 group-hover:op100 transition',
 
+      // Floating queue drawers sit below the navbar and its menus, above page content.
+      'z-queue-drawer': 'z-[25]',
       // Named z-index layers — never use raw z-30/40/50 in components.
       'z-nav': 'z-30',
       'z-dropdown': 'z-40',

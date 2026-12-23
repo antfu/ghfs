@@ -25,11 +25,11 @@ const config = computed(() => reviewDecisionBadge(props.decision))
   <span
     v-else-if="config"
     :class="`badge-color-${config.color}`"
-    class="uppercase tracking-wide text-[10px] inline-flex items-center"
+    class="uppercase tracking-wide text-[0.625rem] inline-flex items-center"
     :title="config.label"
     data-testid="pr-review-decision"
   >
-    <span :class="config.icon" class="mr-1 text-[10px]" />
+    <span :class="config.icon" class="mr-1 text-[0.625rem]" />
     {{ config.label }}
   </span>
 </template>

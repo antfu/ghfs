@@ -107,18 +107,20 @@ onClickOutside(root, () => {
 </script>
 
 <template>
-  <div ref="root" class="relative">
+  <div ref="root" class="relative min-w-14">
     <button
       ref="triggerRef"
       type="button"
-      class="inline-flex items-center gap-1.5 max-w-60 font-mono text-sm truncate rounded-md px-1.5 py-0.5 hover:bg-active focus-visible:ring-2 focus-visible:ring-primary-500/40 outline-none transition"
+      class="inline-flex items-center gap-1.5 min-w-0 max-w-full font-mono text-sm truncate rounded-md px-1.5 py-0.5 hover:bg-active focus-visible:ring-2 focus-visible:ring-primary-500/40 outline-none transition"
+      :title="current?.repo ?? props.projectId"
+      v-tooltip="current?.repo ?? props.projectId"
       data-testid="navbar-project-switcher"
       :aria-haspopup="true"
       :aria-expanded="open"
       @click="toggle"
       @keydown="onTriggerKeydown"
     >
-      <DisplayProjectIcon v-if="current" :project="current" :size="16" fallback-class="color-active" />
+      <DisplayProjectIcon v-if="current" :project="current" :size="16" fallback-class="color-active" class="shrink-0" />
       <span class="truncate" data-testid="navbar-repo">{{ current?.repo ?? props.projectId }}</span>
       <span class="i-ph-caret-down-duotone text-xs shrink-0 op70" />
     </button>
@@ -166,27 +168,27 @@ onClickOutside(root, () => {
             >
               <DisplayProjectIcon :project="project" :size="16" :fallback-class="project.id === props.projectId ? 'color-active' : 'color-muted'" />
               <span class="font-mono text-xs truncate flex-1">{{ project.repo }}</span>
-              <span class="text-[10px] color-muted tabular-nums shrink-0">
-                {{ project.openIssues }}<span class="mx-0.5">·</span>{{ project.openPulls }}
-              </span>
               <span
                 v-if="project.id === props.projectId"
                 class="i-ph-check-bold text-xs color-active shrink-0"
                 aria-label="current"
               />
+              <span class="text-[0.625rem] color-muted tabular-nums shrink-0">
+                {{ project.openIssues }}<span class="mx-0.5">·</span>{{ project.openPulls }}
+              </span>
             </button>
           </li>
         </ul>
-        <div class="px-3 py-2 border-t border-base flex items-center justify-between text-[10px] color-muted">
-          <span>
+        <div class="px-3 py-2 border-t border-base flex items-center justify-between gap-2 text-[0.625rem] color-muted">
+          <span class="whitespace-nowrap">
             <span class="kbd">↑</span><span class="kbd">↓</span> navigate · <span class="kbd">↵</span> select · <span class="kbd">Esc</span> close
           </span>
           <NuxtLink
             to="/"
-            class="hover:color-active transition inline-flex items-center gap-1"
+            class="hover:color-active transition inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
             @click="close()"
           >
-            <span class="i-ph-arrow-left-duotone text-[10px]" />
+            <span class="i-ph-arrow-left-duotone text-[0.625rem]" />
             <span>hub home</span>
           </NuxtLink>
         </div>
