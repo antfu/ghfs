@@ -55,6 +55,15 @@ if (!isHubMode.value && singleProjectId)
 const queueBadge = computed(() => (isHubMode.value ? hubQueueTotal.value : upCount.value))
 
 const currentCard = cards.currentCard
+watch(currentCard, (card) => {
+  if (!card || card.projectId === activeProjectId.value)
+    return
+  activeProjectId.value = card.projectId
+  const payload = useAppState(card.projectId).payload.value
+  if (payload)
+    ui.hydrate(card.projectId, payload.uiState)
+}, { immediate: true })
+
 const total = cards.total
 const progressIndex = computed(() => Math.min(cards.index.value + 1, total.value))
 const advancing = cards.advancing

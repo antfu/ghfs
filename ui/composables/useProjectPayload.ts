@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { useAppState } from './useAppState'
+import { useActiveProjectId, useAppState } from './useAppState'
 import { useRpc } from './useRpc'
 import { useUiState } from './useUiState'
 
@@ -22,7 +22,8 @@ async function load(id: string, options: { force?: boolean } = {}): Promise<void
     try {
       const payload = await useRpc().$call('ghfs:initial-payload', id)
       bucket.setPayload(payload)
-      useUiState().hydrate(id, payload.uiState)
+      if (useActiveProjectId().value === id)
+        useUiState().hydrate(id, payload.uiState)
       error.value = null
     }
     catch (err) {
