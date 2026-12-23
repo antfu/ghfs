@@ -101,7 +101,7 @@ const syncing = computed(() => (props.mode === 'hub' ? hubUi.syncingAll.value : 
 
 <template>
   <header
-    class="sticky top-0 z-nav panel-floating border-x-0 border-t-0 flex items-center gap-2 px-4 h-14"
+    class="sticky top-0 z-nav panel-floating border-x-0 border-t-0 flex flex-none items-center gap-2 px-4 h-14"
     data-testid="navbar"
   >
     <div class="flex items-center gap-2 min-w-0 flex-none">
