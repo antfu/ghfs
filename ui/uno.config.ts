@@ -102,6 +102,8 @@ export default defineConfig({
       'z-toast': 'z-60',
       'z-modal-backdrop': 'z-70',
       'z-modal-content': 'z-80',
+      'z-modal-top-backdrop': 'z-90',
+      'z-modal-top-content': 'z-100',
     },
     [/^badge-color-(\w+)$/, ([, color]) => `badge bg-${color}-400/20 dark:bg-${color}-400/10 text-${color}-700 dark:text-${color}-300 border border-${color}-600/15 dark:border-${color}-300/15`],
   ],
