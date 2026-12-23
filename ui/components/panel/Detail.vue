@@ -39,11 +39,14 @@ const props = withDefaults(defineProps<{
   compact?: boolean
   /** Show the project icon + owner/repo above the title. Enabled in cross-project views. */
   showRepo?: boolean
+  /** Notice shown in the empty state when the selected item was removed on refresh. */
+  closedNotice?: { number: number, kind: 'issue' | 'pull' } | null
 }>(), {
   number: null,
   projectId: null,
   compact: false,
   showRepo: false,
+  closedNotice: null,
 })
 
 const activeId = useActiveProjectId()
@@ -237,6 +240,15 @@ async function discardThisItem() {
 <template>
   <div v-if="!item" class="h-full flex flex-col items-center justify-center">
     <UiEmptyState
+      v-if="closedNotice"
+      data-testid="detail-closed-notice"
+      :icon="closedNotice.kind === 'pull' ? 'i-octicon-git-pull-request-closed-16' : 'i-octicon-issue-closed-16'"
+      :title="`${closedNotice.kind === 'pull' ? 'Pull request' : 'Issue'} #${closedNotice.number} was closed on GitHub`"
+      message="It was removed from the open list after the latest refresh."
+      size="lg"
+    />
+    <UiEmptyState
+      v-else
       icon="i-octicon-inbox-16"
       title="Select an item on the left to view it here"
       size="lg"
