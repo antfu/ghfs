@@ -294,7 +294,7 @@ defineExpose({ onKeydown })
             @click="scopeFilter = 'all'"
           >
             <span>All</span>
-            <span class="tabular-nums op70 text-[11px]">{{ entries.length }}</span>
+            <span class="tabular-nums op70 text-[0.6875rem]">{{ entries.length }}</span>
           </button>
           <button
             type="button"
@@ -308,7 +308,7 @@ defineExpose({ onKeydown })
             <DisplayProjectIcon v-if="repoProject" :project="repoProject" :size="12" fallback-class="color-muted" />
             <span v-else class="i-ph-git-branch-duotone text-xs" />
             <span class="truncate max-w-32 font-mono">{{ repoProject?.repo ?? 'This repo' }}</span>
-            <span class="tabular-nums op70 text-[11px]">{{ repoCount }}</span>
+            <span class="tabular-nums op70 text-[0.6875rem]">{{ repoCount }}</span>
           </button>
           <button
             type="button"
@@ -321,7 +321,7 @@ defineExpose({ onKeydown })
           >
             <span class="i-ph-globe-duotone text-xs" />
             <span>Global</span>
-            <span class="tabular-nums op70 text-[11px]">{{ globalCount }}</span>
+            <span class="tabular-nums op70 text-[0.6875rem]">{{ globalCount }}</span>
           </button>
         </div>
 
@@ -365,10 +365,10 @@ defineExpose({ onKeydown })
                     <span class="text-sm font-medium truncate" :class="index === highlightedIndex ? 'color-base' : ''">{{ entry.title }}</span>
                     <span
                       v-if="entry.scope === 'global'"
-                      class="shrink-0 inline-flex items-center gap-1 px-1.5 py-px text-[10px] uppercase tracking-wide rounded color-muted bg-active/40"
+                      class="shrink-0 inline-flex items-center gap-1 px-1.5 py-px text-[0.625rem] uppercase tracking-wide rounded color-muted bg-active/40"
                       data-testid="comment-template-global-badge"
                     >
-                      <span class="i-ph-globe-duotone text-[10px]" />
+                      <span class="i-ph-globe-duotone text-[0.625rem]" />
                       <span>global</span>
                     </span>
                   </span>
@@ -385,7 +385,7 @@ defineExpose({ onKeydown })
         </div>
 
         <!-- Footer hints -->
-        <div class="px-3 py-1.5 border-t border-base text-[10px] color-muted flex items-center gap-2 shrink-0">
+        <div class="px-3 py-1.5 border-t border-base text-[0.625rem] color-muted flex items-center gap-2 shrink-0">
           <span class="kbd">↑</span><span class="kbd">↓</span>
           <span>navigate</span>
           <span class="color-faint">·</span>

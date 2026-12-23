@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { useHubState } from '../../composables/useHubState'
 import type { SettingsTab } from '../../composables/useHubUiState'
@@ -19,6 +19,42 @@ const hub = useHubState()
 const ui = useUiState()
 const isHubMode = computed(() => hub.capabilities.value?.mode === 'hub')
 const ignoredCount = computed(() => (ui.uiState.ignored ?? []).length)
+
+const tabsScrollRef = ref<HTMLElement | null>(null)
+const canScrollTabsLeft = ref(false)
+const canScrollTabsRight = ref(false)
+let tabsResizeObserver: ResizeObserver | null = null
+
+function updateTabsScroll() {
+  const el = tabsScrollRef.value
+  if (!el) {
+    canScrollTabsLeft.value = false
+    canScrollTabsRight.value = false
+    return
+  }
+  canScrollTabsLeft.value = el.scrollLeft > 1
+  canScrollTabsRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+}
+
+watch(tabsScrollRef, (el) => {
+  tabsResizeObserver?.disconnect()
+  tabsResizeObserver = null
+  if (!el) {
+    updateTabsScroll()
+    return
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    tabsResizeObserver = new ResizeObserver(updateTabsScroll)
+    tabsResizeObserver.observe(el)
+  }
+  nextTick(updateTabsScroll)
+})
+
+watch([open, isHubMode, tab], () => nextTick(updateTabsScroll))
+
+onBeforeUnmount(() => {
+  tabsResizeObserver?.disconnect()
+})
 </script>
 
 <template>
@@ -28,39 +64,57 @@ const ignoredCount = computed(() => (ui.uiState.ignored ?? []).length)
     icon="i-ph-gear-six-duotone"
     description="Configure ghfs — identity, sync, API keys, saved replies, projects, and ignored items."
     width="w-[min(92vw,42rem)]"
-    height="h-[36rem]"
+    height="h-[36rem] max-h-[85vh]"
     data-testid="settings-dialog"
   >
-    <TabsRoot v-model="tab" class="flex flex-col">
-      <TabsList class="sticky top-0 z-1 bg-base flex items-stretch gap-1 px-4 pt-3 border-b border-base">
-        <TabsTrigger value="general" class="tab-trigger" data-testid="settings-tab-general">
+    <TabsRoot v-model="tab" class="flex flex-col min-w-0" style="--settings-tabs-height: calc(2.375rem + 3px)">
+      <div class="sticky top-0 z-1 bg-base relative">
+        <div
+          ref="tabsScrollRef"
+          class="settings-tabs overflow-x-auto overflow-y-hidden"
+          @scroll="updateTabsScroll"
+        >
+          <TabsList class="flex w-max min-w-full items-stretch gap-1 px-4 pt-0.5 pb-px border-b border-base">
+        <TabsTrigger value="general" class="tab-trigger shrink-0 whitespace-nowrap" data-testid="settings-tab-general">
           <span class="i-ph-gear-six-duotone" />
           General
         </TabsTrigger>
-        <TabsTrigger value="account" class="tab-trigger" data-testid="settings-tab-account">
+        <TabsTrigger value="account" class="tab-trigger shrink-0 whitespace-nowrap" data-testid="settings-tab-account">
           <span class="i-ph-user-circle-duotone" />
           Account
         </TabsTrigger>
-        <TabsTrigger v-if="isHubMode" value="projects" class="tab-trigger" data-testid="settings-tab-projects">
+        <TabsTrigger v-if="isHubMode" value="projects" class="tab-trigger shrink-0 whitespace-nowrap" data-testid="settings-tab-projects">
           <span class="i-ph-folder-duotone" />
           Projects
         </TabsTrigger>
-        <TabsTrigger value="keys" class="tab-trigger" data-testid="settings-tab-keys">
+        <TabsTrigger value="keys" class="tab-trigger shrink-0 whitespace-nowrap" data-testid="settings-tab-keys">
           <span class="i-ph-key-duotone" />
           API keys
         </TabsTrigger>
-        <TabsTrigger value="templates" class="tab-trigger" data-testid="settings-tab-templates">
+        <TabsTrigger value="templates" class="tab-trigger shrink-0 whitespace-nowrap" data-testid="settings-tab-templates">
           <span class="i-ph-chat-circle-text-duotone" />
           Saved replies
         </TabsTrigger>
-        <TabsTrigger value="ignored" class="tab-trigger" data-testid="settings-tab-ignored">
+        <TabsTrigger value="ignored" class="tab-trigger shrink-0 whitespace-nowrap" data-testid="settings-tab-ignored">
           <span class="i-ph-eye-slash-duotone" />
           Ignored
           <span v-if="ignoredCount > 0" class="tab-count">{{ ignoredCount }}</span>
         </TabsTrigger>
-      </TabsList>
+        </TabsList>
+        </div>
+        <div
+          v-if="canScrollTabsLeft"
+          class="settings-tabs-fade-left pointer-events-none absolute inset-y-0 left-0 w-6 bg-base"
+          aria-hidden="true"
+        />
+        <div
+          v-if="canScrollTabsRight"
+          class="settings-tabs-fade-right pointer-events-none absolute inset-y-0 right-0 w-6 bg-base"
+          aria-hidden="true"
+        />
+      </div>
 
-      <div class="px-5 py-4">
+      <div class="px-5 py-4 min-w-0">
         <TabsContent value="general">
           <PanelSettingsGeneral :active="open && tab === 'general'" />
         </TabsContent>
@@ -93,3 +147,23 @@ const ignoredCount = computed(() => (ui.uiState.ignored ?? []).length)
     </template>
   </UiModal>
 </template>
+
+<style scoped>
+.settings-tabs {
+  scrollbar-width: none;
+}
+
+.settings-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.settings-tabs-fade-left {
+  -webkit-mask-image: linear-gradient(to right, #000, transparent);
+  mask-image: linear-gradient(to right, #000, transparent);
+}
+
+.settings-tabs-fade-right {
+  -webkit-mask-image: linear-gradient(to left, #000, transparent);
+  mask-image: linear-gradient(to left, #000, transparent);
+}
+</style>

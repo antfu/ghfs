@@ -188,7 +188,7 @@ watch(() => hub.hubRoots.value.join('|'), () => {
           <DisplayProjectIcon :project="project" :size="28" fallback-class="color-muted" />
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium font-mono truncate color-muted">{{ project.repo }}</div>
-            <div class="text-[11px] color-faint font-mono truncate" :title="project.path">{{ project.path }}</div>
+            <div class="text-[0.6875rem] color-faint font-mono truncate" :title="project.path">{{ project.path }}</div>
           </div>
           <button
             type="button"
@@ -215,7 +215,7 @@ watch(() => hub.hubRoots.value.join('|'), () => {
 
       <ul
         v-if="hub.hubRoots.value.length > 0"
-        class="flex flex-col gap-1 border border-base rounded bg-base/40"
+        class="flex flex-col gap-1 border border-base rounded bg-base/40 overflow-hidden"
         data-testid="settings-hub-roots-list"
       >
         <li
@@ -226,7 +226,7 @@ watch(() => hub.hubRoots.value.join('|'), () => {
           :data-path="path"
         >
           <span class="i-ph-folder-duotone color-muted shrink-0 text-sm" />
-          <span class="flex-1 truncate text-xs font-mono" :title="path">{{ path }}</span>
+          <span class="flex-1 min-w-0 truncate text-xs font-mono" :title="path">{{ path }}</span>
           <template v-if="pendingRemove === path">
             <button
               type="button"
@@ -269,7 +269,7 @@ watch(() => hub.hubRoots.value.join('|'), () => {
         <input
           v-model="rootDraft"
           type="text"
-          class="flex-1 border border-base rounded bg-base px-2.5 py-1.5 text-sm font-mono outline-none focus:border-active focus:ring-2 focus:ring-primary-500/30"
+          class="flex-1 min-w-0 border border-base rounded bg-base px-2.5 py-1.5 text-sm font-mono outline-none focus:border-active focus:ring-2 focus:ring-primary-500/30"
           placeholder="/Users/me/projects"
           data-testid="settings-hub-root-add-input"
           @keydown.enter="addRoot"
@@ -309,7 +309,7 @@ watch(() => hub.hubRoots.value.join('|'), () => {
         />
       </header>
 
-      <div class="sticky top-12 z-1 bg-base -mx-1 px-1 py-1">
+      <div class="sticky z-1 bg-base -mx-1 px-1 py-1" :style="{ top: 'var(--settings-tabs-height, calc(2.375rem + 3px))' }">
         <UiSearchField v-model="search" placeholder="Filter by name or path…" />
       </div>
 
@@ -344,7 +344,7 @@ watch(() => hub.hubRoots.value.join('|'), () => {
           />
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium font-mono truncate" :class="entry.enabled ? '' : 'color-muted'">{{ entry.repo }}</div>
-            <div class="text-[11px] color-faint font-mono truncate" :title="entry.path">{{ entry.path }}</div>
+            <div class="text-[0.6875rem] color-faint font-mono truncate" :title="entry.path">{{ entry.path }}</div>
           </div>
           <button
             type="button"

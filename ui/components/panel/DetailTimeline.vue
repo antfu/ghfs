@@ -508,7 +508,7 @@ function shortSha(sha: string | undefined): string {
             >#{{ entry.event.source.number }}</a>
             <span v-else class="font-mono color-muted">#{{ entry.event.source.number }}</span>
             <span v-if="entry.event.source.title" class="truncate max-w-md color-muted">{{ entry.event.source.title }}</span>
-            <span v-if="entry.event.source.repo" class="font-mono text-[11px] color-faint">{{ entry.event.source.repo }}</span>
+            <span v-if="entry.event.source.repo" class="font-mono text-[0.6875rem] color-faint">{{ entry.event.source.repo }}</span>
           </template>
           <span v-else class="color-faint italic">another item</span>
         </PanelDetailTimelineEventRow>

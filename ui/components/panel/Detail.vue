@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import type { QueueEntry } from '#ghfs/server-types'
 import type { SyncItemState } from '../../../src/types/sync-state'
@@ -23,6 +23,7 @@ import DisplayStatePill from '../display/StatePill.vue'
 import UiBadge from '../ui/Badge.vue'
 import UiEmptyState from '../ui/EmptyState.vue'
 import UiIconButton from '../ui/IconButton.vue'
+import UiKbd from '../ui/Kbd.vue'
 import UiWithCommand from '../ui/WithCommand.vue'
 import PanelDetailComposer from './DetailComposer.vue'
 import PanelDetailConversationTab from './DetailConversationTab.vue'
@@ -79,6 +80,40 @@ const hasAi = computed(() => state.payload.value?.repo.hasAi ?? false)
 const { suggesting: suggestingLabels } = useLabelSuggestions()
 const assignees = computed(() => item.value?.assignees ?? [])
 
+const tabsScrollRef = ref<HTMLElement | null>(null)
+const canScrollTabsLeft = ref(false)
+const canScrollTabsRight = ref(false)
+let tabsResizeObserver: ResizeObserver | null = null
+
+function updateTabsScroll() {
+  const el = tabsScrollRef.value
+  if (!el) {
+    canScrollTabsLeft.value = false
+    canScrollTabsRight.value = false
+    return
+  }
+  canScrollTabsLeft.value = el.scrollLeft > 1
+  canScrollTabsRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+}
+
+watch(tabsScrollRef, (el) => {
+  tabsResizeObserver?.disconnect()
+  tabsResizeObserver = null
+  if (!el) {
+    updateTabsScroll()
+    return
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    tabsResizeObserver = new ResizeObserver(updateTabsScroll)
+    tabsResizeObserver.observe(el)
+  }
+  nextTick(updateTabsScroll)
+})
+
+onBeforeUnmount(() => {
+  tabsResizeObserver?.disconnect()
+})
+
 type PrTab = 'conversation' | 'commits' | 'changes'
 const prTab = computed<PrTab>({
   get() {
@@ -88,6 +123,8 @@ const prTab = computed<PrTab>({
     ui.setLastPrTab(next)
   },
 })
+
+watch([item, prTab], () => nextTick(updateTabsScroll))
 
 const pending = usePendingOps(computed(() => item.value?.number ?? null), props.projectId)
 
@@ -258,139 +295,158 @@ async function discardThisItem() {
       <DisplayProjectIcon :project="repoProject" :size="16" />
       <span class="font-mono">{{ repoProject.repo }}</span>
     </div>
-    <header class="flex items-center gap-2 px-6 py-2.5 border-b border-base">
-      <DisplayItemStateIcon :item="item" :pull="pullMeta" :pending="pending.direction.value" class="shrink-0" />
-      <div class="flex-1 min-w-0 flex items-baseline gap-2 flex-wrap">
-        <h2
-          class="font-medium text-lg leading-tight"
-          :class="{ italic: titleIsPending }"
-          data-testid="detail-title"
-          v-html="titleHtml"
-        />
-        <span class="font-mono text-sm color-muted tabular-nums">#{{ item.number }}</span>
-        <DisplayStatePill :state="(stateLabel as any)" :kind="item.kind" />
-        <DisplayPrReviewDecision
-          v-if="item.kind === 'pull' && pullMeta?.reviewDecision"
-          :decision="pullMeta.reviewDecision"
-        />
-        <UiBadge
-          v-if="pending.direction.value"
-          color="yellow"
-          icon="i-octicon-hourglass-16"
-          size="xs"
-          class="uppercase tracking-wide"
-        >
-          pending
-        </UiBadge>
-        <DisplayAuthor
-          v-if="item.author"
-          :author="{ login: item.author, avatarUrl: item.authorAvatarUrl }"
-          :size="14"
-        />
-        <span class="text-xs color-muted flex items-center gap-1">
-          <span class="color-faint">·</span>
-          <DisplayDateBadge :time="item.createdAt" />
-        </span>
-      </div>
-      <div class="flex items-center gap-1 shrink-0">
-        <span
-          v-if="isRefreshing"
-          class="i-octicon-sync-16 animate-spin color-muted text-sm"
-          :title="`Refreshing #${item.number} from GitHub…`"
-          data-testid="detail-swr-indicator"
-        />
-        <UiWithCommand v-if="item?.url" command="list.open">
-          <UiIconButton
-            as="a"
-            :href="item?.url"
-            target="_blank"
-            rel="noreferrer"
-            icon="i-ph-arrow-square-out-duotone"
-            size="sm"
-            tooltip="Open on GitHub"
+    <header class="px-6 py-2.5 border-b border-base">
+      <div class="flex items-start gap-2">
+        <DisplayItemStateIcon :item="item" :pull="pullMeta" :pending="pending.direction.value" class="shrink-0 mt-[3px]" />
+        <div class="flex-1 min-w-0">
+          <h2
+            class="font-medium text-lg leading-tight"
+            :class="{ italic: titleIsPending }"
+            data-testid="detail-title"
+            v-html="titleHtml"
           />
-        </UiWithCommand>
+          <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs color-muted">
+            <span class="font-mono text-sm tabular-nums">#{{ item.number }}</span>
+            <DisplayStatePill :state="(stateLabel as any)" :kind="item.kind" />
+            <DisplayPrReviewDecision
+              v-if="item.kind === 'pull' && pullMeta?.reviewDecision"
+              :decision="pullMeta.reviewDecision"
+            />
+            <UiBadge
+              v-if="pending.direction.value"
+              color="yellow"
+              icon="i-octicon-hourglass-16"
+              size="xs"
+              class="uppercase tracking-wide"
+            >
+              pending
+            </UiBadge>
+            <div v-if="item.author || item.createdAt" class="flex items-center gap-1.5 min-w-0">
+              <DisplayAuthor
+                v-if="item.author"
+                :author="{ login: item.author, avatarUrl: item.authorAvatarUrl }"
+                :size="14"
+              />
+              <span v-if="item.author && item.createdAt" class="color-faint">·</span>
+              <DisplayDateBadge v-if="item.createdAt" :time="item.createdAt" />
+            </div>
+            <div class="ml-auto flex items-center gap-1 shrink-0">
+              <span class="inline-flex w-4 h-4 items-center justify-center shrink-0">
+                <span
+                  v-if="isRefreshing"
+                  class="i-octicon-sync-16 animate-spin color-muted text-sm"
+                  :title="`Refreshing #${item.number} from GitHub…`"
+                  data-testid="detail-swr-indicator"
+                />
+              </span>
+              <UiWithCommand v-if="item?.url" command="list.open">
+                <UiIconButton
+                  as="a"
+                  :href="item?.url"
+                  target="_blank"
+                  rel="noreferrer"
+                  icon="i-ph-arrow-square-out-duotone"
+                  size="sm"
+                  tooltip="Open on GitHub"
+                />
+              </UiWithCommand>
+            </div>
+          </div>
+        </div>
       </div>
     </header>
 
     <div class="border-b border-base text-xs">
-      <UiWithCommand v-slot="{ execute, disabled }" command="item.labels" tone="muted" class="!flex w-full pr-4">
+      <UiWithCommand v-slot="{ execute, disabled }" command="item.labels" :show-kbd="false" class="!flex w-full">
         <button
           type="button"
-          class="flex-1 min-w-0 px-6 py-1.5 flex items-center gap-1.5 flex-wrap text-left hover:bg-active transition outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500/40"
+          class="w-full min-w-0 pl-6 pr-4 py-1.5 flex items-start gap-1.5 text-left hover:bg-active transition outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500/40"
           data-testid="detail-labels-row"
-          :title="'Edit labels'"
+          aria-label="Edit labels"
           :disabled="disabled"
           @click="execute"
         >
-          <span class="i-octicon-tag-16 color-muted" />
-          <DisplayLabel v-for="label in labels" :key="label" :name="label" />
-          <span v-if="!labels.length" class="color-faint italic">no labels</span>
+          <span class="i-octicon-tag-16 color-muted shrink-0 mt-0.5" />
+          <span class="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
+            <DisplayLabel v-for="label in labels" :key="label" :name="label" />
+            <span v-if="!labels.length" class="color-faint italic">no labels</span>
+          </span>
+          <UiKbd command="item.labels" tone="muted" class="shrink-0 mt-0.5" />
         </button>
       </UiWithCommand>
-      <UiWithCommand v-if="hasAi" v-slot="{ execute, disabled }" command="ai.suggest-labels" tone="muted" class="!flex w-full pr-4">
+      <UiWithCommand v-if="hasAi" v-slot="{ execute, disabled }" command="ai.suggest-labels" :show-kbd="false" class="!flex w-full">
         <button
           type="button"
-          class="flex-1 min-w-0 px-6 py-1.5 flex items-center gap-1.5 text-left color-muted hover:bg-active transition outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500/40 disabled:op-mute"
+          class="w-full min-w-0 pl-6 pr-4 py-1.5 flex items-center gap-1.5 text-left color-muted hover:bg-active transition outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500/40 disabled:op-mute"
           data-testid="detail-suggest-labels"
           :disabled="disabled"
           @click="execute"
         >
-          <span :class="suggestingLabels ? 'i-ph-circle-notch-duotone animate-spin' : 'i-ph-sparkle-duotone'" />
-          <span>{{ suggestingLabels ? 'Scoring labels…' : 'Suggest labels' }}</span>
+          <span :class="suggestingLabels ? 'i-ph-circle-notch-duotone animate-spin' : 'i-ph-sparkle-duotone'" class="shrink-0" />
+          <span class="flex-1 min-w-0 truncate">{{ suggestingLabels ? 'Scoring labels…' : 'Suggest labels' }}</span>
+          <UiKbd command="ai.suggest-labels" tone="muted" class="shrink-0" />
         </button>
       </UiWithCommand>
       <div
         v-if="assignees.length || item.milestone"
-        class="px-6 py-1.5 flex items-center gap-1.5 flex-wrap"
+        class="px-6 py-1.5 flex flex-col gap-1.5"
       >
-        <template v-if="assignees.length">
-          <span class="i-octicon-person-16 color-muted" />
-          <DisplayAuthor
-            v-for="a in assignees"
-            :key="a"
-            :author="a"
-            :size="14"
-          />
-        </template>
-        <template v-if="item.milestone">
-          <span class="i-octicon-milestone-16 color-muted ml-2" />
-          <span class="font-mono italic">{{ item.milestone }}</span>
-        </template>
+        <div v-if="assignees.length" class="flex items-start gap-1.5">
+          <span class="i-octicon-person-16 color-muted shrink-0" />
+          <div class="flex flex-1 min-w-0 flex-wrap items-center gap-1.5">
+            <DisplayAuthor
+              v-for="a in assignees"
+              :key="a"
+              :author="a"
+              :size="14"
+            />
+          </div>
+        </div>
+        <div v-if="item.milestone" class="flex items-center gap-1.5">
+          <span class="i-octicon-milestone-16 color-muted shrink-0" />
+          <span class="font-mono italic truncate">{{ item.milestone }}</span>
+        </div>
       </div>
     </div>
 
     <div
       v-if="pending.hasPending.value"
-      class="px-6 py-2 border-b border-yellow-500/30 bg-yellow-500/8 flex items-center gap-3 text-sm"
+      class="pending-banner border-b border-yellow-500/30 bg-yellow-500/8"
     >
-      <span class="i-octicon-hourglass-16 color-yellow-600 dark:color-yellow-400 shrink-0" />
-      <div class="flex-1 min-w-0">
-        <span class="font-medium">
-          {{ pending.entries.value.length }} pending change{{ pending.entries.value.length === 1 ? '' : 's' }}
-        </span>
-        <span class="color-muted"> queued for this {{ kindLabel }}</span>
+      <div class="pending-row px-6 py-2 flex items-center gap-3 text-sm">
+        <span class="i-octicon-hourglass-16 color-yellow-600 dark:color-yellow-400 shrink-0" />
+        <div class="flex-1 min-w-0">
+          <span class="font-medium">
+            {{ pending.entries.value.length }} pending change{{ pending.entries.value.length === 1 ? '' : 's' }}
+          </span>
+          <span class="color-muted"> queued for this {{ kindLabel }}</span>
+        </div>
+        <template v-if="!compact">
+          <div class="pending-actions flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              class="btn-action-sm"
+              aria-label="Execute pending changes for this item"
+              :disabled="state.executing.value || !hasToken || offline"
+              :title="offline ? 'Offline — execute paused' : (hasToken ? 'Execute the pending changes for this item only' : 'No GitHub token available')"
+              @click="executeThisItem"
+            >
+              <span :class="state.executing.value ? 'i-octicon-sync-16 animate-spin' : 'i-ph-play-duotone'" />
+              <span class="pending-btn-label">Execute</span>
+            </button>
+            <button
+              type="button"
+              class="btn-action-sm"
+              aria-label="Discard pending changes for this item"
+              title="Discard pending changes for this item"
+              @click="discardThisItem"
+            >
+              <span class="i-ph-trash-duotone" />
+              <span class="pending-btn-label">Discard</span>
+            </button>
+          </div>
+        </template>
       </div>
-      <template v-if="!compact">
-        <button
-          type="button"
-          class="btn-action-sm"
-          :disabled="state.executing.value || !hasToken || offline"
-          :title="offline ? 'Offline — execute paused' : (hasToken ? 'Execute the pending changes for this item only' : 'No GitHub token available')"
-          @click="executeThisItem"
-        >
-          <span :class="state.executing.value ? 'i-octicon-sync-16 animate-spin' : 'i-ph-play-duotone'" />
-          Execute
-        </button>
-        <button
-          type="button"
-          class="btn-action-sm"
-          @click="discardThisItem"
-        >
-          <span class="i-ph-trash-duotone" />
-          Discard
-        </button>
-      </template>
     </div>
 
     <TabsRoot
@@ -398,34 +454,52 @@ async function discardThisItem() {
       v-model="prTab"
       class="flex-1 flex flex-col min-h-0"
     >
-      <TabsList class="flex items-stretch gap-1 px-4 pt-3 border-b border-base">
-        <TabsTrigger
-          value="conversation"
-          class="tab-trigger"
+      <div class="relative">
+        <div
+          ref="tabsScrollRef"
+          class="detail-tabs overflow-x-auto overflow-y-hidden"
+          @scroll="updateTabsScroll"
         >
-          <span class="i-octicon-comment-discussion-16" />
-          Conversation
-          <span v-if="comments.length + timeline.length" class="tab-count">{{ comments.length + timeline.length }}</span>
-          <UiWithCommand command="pr.tab.conversation" tone="muted" />
-        </TabsTrigger>
-        <TabsTrigger
-          value="commits"
-          class="tab-trigger"
-        >
-          <span class="i-octicon-git-commit-16" />
-          Commits
-          <span v-if="commits.length" class="tab-count">{{ commits.length }}</span>
-          <UiWithCommand command="pr.tab.commits" tone="muted" />
-        </TabsTrigger>
-        <TabsTrigger
-          value="changes"
-          class="tab-trigger"
-        >
-          <span class="i-octicon-file-diff-16" />
-          Changes
-          <UiWithCommand command="pr.tab.changes" tone="muted" />
-        </TabsTrigger>
-      </TabsList>
+          <TabsList class="flex w-max min-w-full items-stretch gap-1 px-4 pt-0.5 pb-px border-b border-base">
+            <TabsTrigger
+              value="conversation"
+              class="tab-trigger shrink-0 whitespace-nowrap"
+            >
+              <span class="i-octicon-comment-discussion-16" />
+              Conversation
+              <span v-if="comments.length + timeline.length" class="tab-count">{{ comments.length + timeline.length }}</span>
+              <UiWithCommand command="pr.tab.conversation" tone="muted" />
+            </TabsTrigger>
+            <TabsTrigger
+              value="commits"
+              class="tab-trigger shrink-0 whitespace-nowrap"
+            >
+              <span class="i-octicon-git-commit-16" />
+              Commits
+              <span v-if="commits.length" class="tab-count">{{ commits.length }}</span>
+              <UiWithCommand command="pr.tab.commits" tone="muted" />
+            </TabsTrigger>
+            <TabsTrigger
+              value="changes"
+              class="tab-trigger shrink-0 whitespace-nowrap"
+            >
+              <span class="i-octicon-file-diff-16" />
+              Changes
+              <UiWithCommand command="pr.tab.changes" tone="muted" />
+            </TabsTrigger>
+          </TabsList>
+        </div>
+        <div
+          v-if="canScrollTabsLeft"
+          class="detail-tabs-fade-left pointer-events-none absolute inset-y-0 left-0 w-6 bg-base"
+          aria-hidden="true"
+        />
+        <div
+          v-if="canScrollTabsRight"
+          class="detail-tabs-fade-right pointer-events-none absolute inset-y-0 right-0 w-6 bg-base"
+          aria-hidden="true"
+        />
+      </div>
       <div ref="scrollContainer" data-scroll="detail" class="flex-1 overflow-y-auto">
         <TabsContent value="conversation">
           <PanelDetailConversationTab
@@ -471,3 +545,46 @@ async function discardThisItem() {
     <PanelDetailLabelEditor />
   </article>
 </template>
+
+<style scoped>
+.detail-tabs {
+  scrollbar-width: none;
+}
+
+.detail-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.detail-tabs-fade-left {
+  -webkit-mask-image: linear-gradient(to right, #000, transparent);
+  mask-image: linear-gradient(to right, #000, transparent);
+}
+
+.detail-tabs-fade-right {
+  -webkit-mask-image: linear-gradient(to left, #000, transparent);
+  mask-image: linear-gradient(to left, #000, transparent);
+}
+
+.pending-banner {
+  container-type: inline-size;
+  container-name: pending-banner;
+}
+
+@container pending-banner (max-width: 460px) {
+  .pending-btn-label {
+    display: none;
+  }
+}
+
+@container pending-banner (max-width: 260px) {
+  .pending-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .pending-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+</style>

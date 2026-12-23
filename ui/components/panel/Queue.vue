@@ -11,6 +11,7 @@ import DisplayItemStateIcon from '../display/ItemStateIcon.vue'
 import QueueEntryCard from '../queue/EntryCard.vue'
 import UiEmptyState from '../ui/EmptyState.vue'
 import UiIconButton from '../ui/IconButton.vue'
+import UiKbd from '../ui/Kbd.vue'
 import UiModal from '../ui/Modal.vue'
 import UiWithCommand from '../ui/WithCommand.vue'
 
@@ -140,7 +141,7 @@ async function confirmExecute() {
   >
     <aside
       v-if="state.queueOpen.value"
-      class="fixed top-18 right-4 bottom-4 w-[30rem] max-w-[calc(100vw-2rem)] panel-card shadow-xl z-drawer-content flex flex-col overflow-hidden"
+      class="fixed top-18 right-4 bottom-4 w-[26rem] max-w-[calc(100vw-2rem)] panel-card shadow-xl z-queue-drawer flex flex-col overflow-hidden"
       data-testid="queue-panel"
     >
       <header class="flex items-center gap-2 px-4 py-3 border-b border-base">
@@ -240,7 +241,7 @@ async function confirmExecute() {
         <div class="text-xs color-muted flex-1">
           Runs every op against GitHub.
         </div>
-        <UiWithCommand v-slot="{ execute, disabled }" command="action.execute">
+        <UiWithCommand v-slot="{ execute, disabled }" command="action.execute" :show-kbd="false">
           <button
             class="btn-primary text-sm"
             :disabled="entries.length === 0 || state.executing.value || !hasToken || offline || disabled"
@@ -249,6 +250,7 @@ async function confirmExecute() {
           >
             <span :class="state.executing.value ? 'i-octicon-sync-16 animate-spin' : 'i-ph-play-duotone'" />
             <span>Execute {{ entries.length }} op{{ entries.length === 1 ? '' : 's' }}</span>
+            <UiKbd command="action.execute" tone="muted" />
           </button>
         </UiWithCommand>
       </footer>
