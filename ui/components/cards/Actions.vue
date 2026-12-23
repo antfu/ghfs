@@ -42,6 +42,8 @@ function fireZone(zone: Zone) {
 
 const arena = ref<HTMLElement | null>(null)
 const arenaSize = ref({ w: 0, h: 0 })
+const leftLabel = ref<HTMLElement | null>(null)
+const rightLabel = ref<HTMLElement | null>(null)
 
 let resizeObserver: ResizeObserver | null = null
 
@@ -52,11 +54,43 @@ function syncSize() {
   arenaSize.value = { w: el.clientWidth, h: el.clientHeight }
 }
 
+/**
+ * Reserve enough side gutter for the widest horizontal side label, then measure
+ * the actual gutter after the card takes its preferred (non-stretched) size so
+ * the labels can center inside it.
+ */
+function syncEdgeGutters() {
+  const el = arena.value
+  if (!el)
+    return
+  const labelWidth = Math.max(
+    leftLabel.value?.offsetWidth ?? 0,
+    rightLabel.value?.offsetWidth ?? 0,
+  )
+  const required = Math.ceil(labelWidth + 20)
+  el.style.setProperty('--cards-side-gutter', `${required}px`)
+  const stackEl = el.querySelector<HTMLElement>('.card-stack')
+  const actual = stackEl
+    ? Math.max(0, (el.clientWidth - stackEl.offsetWidth) / 2)
+    : required
+  el.style.setProperty('--cards-label-gutter', `${Math.max(required, actual)}px`)
+}
+
+function handleResize() {
+  syncSize()
+  syncEdgeGutters()
+}
+
 onMounted(() => {
   syncSize()
+  syncEdgeGutters()
   if (typeof ResizeObserver !== 'undefined' && arena.value) {
-    resizeObserver = new ResizeObserver(syncSize)
+    resizeObserver = new ResizeObserver(handleResize)
     resizeObserver.observe(arena.value)
+    if (leftLabel.value)
+      resizeObserver.observe(leftLabel.value)
+    if (rightLabel.value)
+      resizeObserver.observe(rightLabel.value)
   }
 })
 
@@ -200,15 +234,17 @@ function onClick(e: MouseEvent) {
       <UiKbd command="cards.todo" />
     </div>
     <div
+      ref="leftLabel"
       class="edge-label edge-label-left edge-zone-ignore"
       :class="[{ 'edge-label-active': activeZone === 'left' }, !ignoreCmd.active.value && 'edge-label-disabled']"
       data-testid="card-edge-ignore"
     >
       <span :class="isIgnored ? 'i-ph-eye-slash-fill' : 'i-ph-eye-slash-duotone'" />
-      <span>{{ isIgnored ? 'Marked as ignore' : 'Mark as ignore' }}</span>
+      <span>{{ isIgnored ? 'Ignored' : 'Ignore' }}</span>
       <UiKbd command="cards.ignore" />
     </div>
     <div
+      ref="rightLabel"
       class="edge-label edge-label-right edge-zone-skip"
       :class="[{ 'edge-label-active': activeZone === 'right' }, !skipCmd.active.value && 'edge-label-disabled']"
       data-testid="card-edge-skip"
@@ -245,6 +281,9 @@ function onClick(e: MouseEvent) {
 
 <style scoped>
 .cards-arena {
+  --cards-v-gutter: 46px;
+  --cards-side-gutter: 112px;
+  --cards-label-gutter: 112px;
   position: absolute;
   inset: 0;
   perspective: 1600px;
@@ -373,7 +412,7 @@ function onClick(e: MouseEvent) {
   font-size: 0.8125rem;
   color: rgb(var(--zone-text));
   pointer-events: none;
-  z-index: 2;
+  z-index: 4;
   letter-spacing: 0.01em;
   transition: color 180ms ease, opacity 180ms ease, transform 180ms ease;
   opacity: 0.7;
@@ -403,45 +442,45 @@ function onClick(e: MouseEvent) {
 }
 
 .edge-label-top {
-  top: 1.25rem;
+  top: calc(var(--cards-v-gutter) / 2);
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate(-50%, -50%);
 }
 .edge-label-top.edge-label-active {
-  transform: translateX(-50%) translateY(2px);
+  transform: translate(-50%, -50%) translateY(2px);
 }
 
 .edge-label-bottom {
-  bottom: 1.25rem;
+  bottom: calc(var(--cards-v-gutter) / 2);
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate(-50%, 50%);
 }
 .edge-label-bottom.edge-label-active {
-  transform: translateX(-50%) translateY(-2px);
+  transform: translate(-50%, 50%) translateY(-2px);
 }
 
 .edge-label-left {
   top: 50%;
-  left: 1.5rem;
-  transform: translateY(-50%);
+  left: calc(var(--cards-label-gutter) / 2);
+  transform: translate(-50%, -50%);
 }
 .edge-label-left.edge-label-active {
-  transform: translateY(-50%) translateX(2px);
+  transform: translate(-50%, -50%) translateX(2px);
 }
 
 .edge-label-right {
   top: 50%;
-  right: 1.5rem;
-  transform: translateY(-50%);
+  right: calc(var(--cards-label-gutter) / 2);
+  transform: translate(50%, -50%);
 }
 .edge-label-right.edge-label-active {
-  transform: translateY(-50%) translateX(-2px);
+  transform: translate(50%, -50%) translateX(-2px);
 }
 
 /* The wrapper around the card stack — receives the cursor-driven tilt. */
 .card-stack-wrapper {
   position: absolute;
-  inset: 0;
+  inset: var(--cards-v-gutter) 0;
   display: flex;
   align-items: center;
   justify-content: center;
