@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'pathe'
 import { afterEach, describe, expect, it } from 'vitest'
+import { recordOperationStatus } from '../execute/journal'
 import { saveSyncState } from '../sync/state'
 import { buildQueueState } from './queue-builder'
 
@@ -198,5 +199,18 @@ describe('buildQueueState', () => {
       executeFilePath: join(dir, 'execute.yml'),
     })
     expect(first.entries[0].id).toBe(second.entries[0].id)
+  })
+  it('attaches persisted journal status to queue entries', async () => {
+    const dir = await createTempDir()
+    await writeFile(join(dir, 'execute.yml'), '- action: close\n  number: 1\n', 'utf8')
+    await recordOperationStatus(dir, { action: 'close', number: 1 }, 'needs-confirmation', { message: 'Remote changed' })
+    const queue = await buildQueueState({
+      storageDirAbsolute: dir,
+      executeFilePath: join(dir, 'execute.yml'),
+    })
+    expect(queue.entries[0]).toMatchObject({
+      status: 'needs-confirmation',
+      statusMessage: 'Remote changed',
+    })
   })
 })

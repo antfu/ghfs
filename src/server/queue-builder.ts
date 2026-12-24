@@ -5,6 +5,7 @@ import { hash } from 'ohash'
 import { join } from 'pathe'
 import { EXECUTE_MD_FILE_NAME } from '../constants'
 import { findSourceConflicts, mergeSourcedOperations } from '../core/operations'
+import { journalOperationKey, loadExecutionJournal } from '../execute/journal'
 import { readExecuteMdFile } from '../execute/sources/execute-md'
 import { loadMirrorSource } from '../execute/sources/mirror'
 import { isRepoLabelOp } from '../execute/types'
@@ -20,11 +21,12 @@ export interface BuildQueueStateOptions {
 export async function buildQueueState(options: BuildQueueStateOptions): Promise<QueueState> {
   const { storageDirAbsolute, executeFilePath } = options
   const executeMdPath = join(storageDirAbsolute, EXECUTE_MD_FILE_NAME)
-  const [yml, md, mirror, syncState] = await Promise.all([
+  const [yml, md, mirror, syncState, journal] = await Promise.all([
     readYmlOps(executeFilePath),
     readMdOps(executeMdPath),
     loadMirrorSource(storageDirAbsolute),
     loadSyncState(storageDirAbsolute),
+    loadExecutionJournal(storageDirAbsolute),
   ])
 
   const located: LocatedOperation[] = [
@@ -38,11 +40,19 @@ export async function buildQueueState(options: BuildQueueStateOptions): Promise<
 
   const merged = mergeSourcedOperations(located)
   const conflicts = findSourceConflicts(merged)
-  const entries: QueueEntry[] = merged.map((item) => {
+  const entries: QueueEntry[] = merged.map((item, index) => {
     const filePath = item.primary.source === 'mirror'
       ? item.primary.filePath ?? fallbackMirrorFilePath(item.op, syncState)
       : undefined
-    return buildEntry(item, filePath, titleOf(item.op, syncState))
+    const conflictMessage = conflicts.get(index)
+    const journalEntry = journal.entries[journalOperationKey(item.op)]
+    const status = conflictMessage
+      ? 'needs-confirmation' as const
+      : journalEntry && !['applied', 'pending'].includes(journalEntry.status)
+        ? journalEntry.status
+        : undefined
+    const statusMessage = conflictMessage ?? journalEntry?.message
+    return buildEntry(item, filePath, titleOf(item.op, syncState), status, statusMessage)
   })
 
   return {
@@ -78,7 +88,7 @@ async function readMdOps(path: string): Promise<{ ops: PendingOp[], warnings: st
   return { ops: parsed.ops, warnings: parsed.warnings }
 }
 
-function buildEntry(item: SourcedOperation, filePath?: string, title?: string): QueueEntry {
+function buildEntry(item: SourcedOperation, filePath?: string, title?: string, status?: QueueEntry['status'], statusMessage?: string): QueueEntry {
   const { op, primary, locations } = item
   return {
     id: hash({ source: primary.source, index: primary.index, action: op.action, number: isRepoLabelOp(op) ? undefined : op.number }),
@@ -88,5 +98,7 @@ function buildEntry(item: SourcedOperation, filePath?: string, title?: string): 
     locations,
     filePath,
     title,
+    ...(status ? { status } : {}),
+    ...(statusMessage ? { statusMessage } : {}),
   }
 }

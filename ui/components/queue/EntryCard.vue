@@ -68,6 +68,17 @@ const labelDescriptionValue = computed(() => opAny.value.description as string |
 const originValue = computed(() => opAny.value.origin as PendingOpAiOrigin | undefined)
 const ifUnchangedSinceValue = computed(() => opAny.value.ifUnchangedSince as string | undefined)
 
+const STATUS_META: Record<string, { label: string, color: string, icon: string }> = {
+  'needs-confirmation': { label: 'Needs confirmation', color: 'yellow', icon: 'i-ph-warning-duotone' },
+  'needs-review': { label: 'Needs review', color: 'purple', icon: 'i-ph-magnifying-glass-duotone' },
+  'failed': { label: 'Failed', color: 'red', icon: 'i-ph-x-circle-duotone' },
+  'conflict': { label: 'Conflict', color: 'red', icon: 'i-ph-warning-octagon-duotone' },
+  'remote-applied-local-pending': { label: 'Local writeback pending', color: 'blue', icon: 'i-ph-cloud-check-duotone' },
+  'applying': { label: 'Applying', color: 'blue', icon: 'i-octicon-sync-16' },
+}
+
+const statusMeta = computed(() => props.entry.status ? STATUS_META[props.entry.status] : undefined)
+
 const isSimple = computed<boolean>(() => {
   const SIMPLE: ActionName[] = ['close', 'reopen', 'unlock', 'mark-ready-for-review', 'convert-to-draft', 'enqueue-merge', 'clear-milestone']
   return (SIMPLE as readonly string[]).includes(op.value.action)
@@ -114,6 +125,14 @@ async function openSource() {
         >{{ entry.title }}</span>
       </div>
       <UiBadge
+        v-if="statusMeta"
+        size="xs"
+        :color="statusMeta.color"
+        :icon="statusMeta.icon"
+        :title="entry.statusMessage"
+        data-testid="queue-op-status"
+      >{{ statusMeta.label }}</UiBadge>
+      <UiBadge
         v-if="originValue"
         size="xs"
         icon="i-ph-sparkle-duotone"
@@ -146,6 +165,11 @@ async function openSource() {
         @click.stop="emit('remove', entry)"
       />
     </header>
+
+    <p v-if="entry.statusMessage" class="flex items-start gap-1.5 px-3 pb-2 text-xs color-muted" data-testid="queue-op-status-message">
+      <span class="i-ph-info-duotone mt-0.5 flex-none" />
+      <span>{{ entry.statusMessage }}</span>
+    </p>
 
     <div v-if="!isSimple" class="px-3 pb-3">
       <!-- set-title -->

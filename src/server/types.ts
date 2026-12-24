@@ -1,5 +1,6 @@
 import type { MirrorExtractionCandidate } from '../core/mirror-extractions'
 import type { OperationLocation } from '../core/operations'
+import type { ExecutionJournalStatus } from '../execute/journal'
 import type { PendingOp } from '../execute/types'
 import type { SyncProgressSnapshot, SyncStage, SyncSummary } from '../sync/contracts'
 import type { ExecutionResult } from '../types/execution'
@@ -28,6 +29,9 @@ export interface QueueEntry {
   locations: OperationLocation[]
   /** Relative file path under the storage directory, for mirror entries. */
   filePath?: string
+  /** Persisted journal status for this operation, when action is still needed. */
+  status?: ExecutionJournalStatus
+  statusMessage?: string
   /** Title of the target issue/PR, looked up from syncState. Absent if the item isn't synced. */
   title?: string
 }
