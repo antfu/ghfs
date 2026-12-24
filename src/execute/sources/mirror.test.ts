@@ -34,7 +34,7 @@ describe('loadMirrorSource', () => {
     ].join('\n'), 'utf8')
 
     const source = await loadMirrorSource(dir)
-    expect(source.ops).toEqual([
+    expect(source.ops).toMatchObject([
       {
         action: 'reopen',
         number: 1,
@@ -73,7 +73,7 @@ describe('loadMirrorSource', () => {
     ].join('\n'), 'utf8')
 
     const source = await loadMirrorSource(dir)
-    expect(source.ops).toEqual([
+    expect(source.ops).toMatchObject([
       {
         action: 'add-labels',
         number: 1,
@@ -102,7 +102,7 @@ describe('loadMirrorSource', () => {
     ].join('\n'), 'utf8')
 
     const source = await loadMirrorSource(dir)
-    expect(source.ops).toEqual([
+    expect(source.ops).toMatchObject([
       {
         action: 'set-labels',
         number: 1,

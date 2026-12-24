@@ -1,9 +1,11 @@
 import type { ExecutionResult, GhfsResolvedConfig, IssueKind } from '../types'
 import type { RepositoryProvider } from '../types/provider'
-import type { PendingOp } from './types'
+import type { OperationBaseline, PendingOp } from './types'
 import process from 'node:process'
 import { Diagnostic } from 'nostics'
 import { dirname } from 'pathe'
+import { baselineForOpAfterOwnWrite } from '../core/operation-baseline'
+import { preflightOperation } from '../core/operation-preflight'
 import { withProjectWriter } from '../core/project-writer'
 import { diagnostics } from '../logger'
 import { createRepositoryProvider } from '../providers/factory'
@@ -11,9 +13,17 @@ import { ensureExecuteArtifacts } from './schema'
 import { loadExecuteSources } from './sources'
 import { isRepoLabelOp } from './types'
 
+export interface ExecuteConflictPrompt {
+  message: string
+  changes: string[]
+}
+
+export type ExecuteConflictDecision = 'discard' | 'continue' | 'keep'
+
 export interface ExecutePrompts {
   selectOperations: (ops: PendingOp[]) => Promise<number[] | undefined>
   confirmApply: (count: number) => Promise<boolean | undefined>
+  resolveConflict?: (op: PendingOp, conflict: ExecuteConflictPrompt) => Promise<ExecuteConflictDecision | undefined>
 }
 
 export interface ExecuteOptions {
@@ -26,6 +36,7 @@ export interface ExecuteOptions {
   selectedIndexes?: number[]
   nonInteractive: boolean
   continueOnError: boolean
+  confirmConflict?: (op: PendingOp, conflict: ExecuteConflictPrompt) => Promise<ExecuteConflictDecision> | ExecuteConflictDecision
   onPlan?: (ops: PendingOp[]) => void
   onWarning?: (warning: string) => void
   reporter?: ExecuteReporter
@@ -166,15 +177,95 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
     })
 
     const details: ExecutionResult['details'] = []
-    const appliedIndexes = new Set<number>()
+    const settledIndexes = new Set<number>()
+    const blockedScopes = new Set<string>()
+    const runtimeBaselines = new Map<number, OperationBaseline>()
     let applied = 0
     let failed = 0
+    let needsConfirmation = 0
 
-    for (const { op, index } of selected) {
+    for (const [position, item] of selected.entries()) {
+      const { op, index } = item
+      const scope = operationScopeKey(op)
+      if (blockedScopes.has(scope)) {
+        const detail: ExecutionResult['details'][number] = {
+          op: index + 1,
+          action: op.action,
+          ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
+          status: 'skipped',
+          message: 'Skipped after an earlier failure on the same target',
+        }
+        details.push(detail)
+        options.reporter?.onProgress?.({
+          repo: options.repo,
+          mode: 'apply',
+          planned: selected.length,
+          completed: details.length,
+          applied,
+          failed,
+          detail,
+        })
+        continue
+      }
+
+      const effectiveOp = applyRuntimeBaseline(op, runtimeBaselines)
+      const preflight = await preflightOperation(provider, effectiveOp)
+      if (preflight.status === 'needs-confirmation') {
+        const decision = options.confirmConflict
+          ? await options.confirmConflict(op, preflight)
+          : 'keep'
+        if (decision === 'discard') {
+          settledIndexes.add(index)
+          await persistRemainingOps(sources.writeRemaining, allOps, settledIndexes)
+          const detail: ExecutionResult['details'][number] = {
+            op: index + 1,
+            action: op.action,
+            ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
+            status: 'skipped',
+            message: `Discarded: ${preflight.message}`,
+          }
+          details.push(detail)
+          options.reporter?.onProgress?.({
+            repo: options.repo,
+            mode: 'apply',
+            planned: selected.length,
+            completed: details.length,
+            applied,
+            failed,
+            detail,
+          })
+          continue
+        }
+        if (decision !== 'continue') {
+          needsConfirmation += 1
+          blockedScopes.add(scope)
+          const detail: ExecutionResult['details'][number] = {
+            op: index + 1,
+            action: op.action,
+            ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
+            status: 'needs-confirmation',
+            message: preflight.message,
+          }
+          details.push(detail)
+          options.reporter?.onProgress?.({
+            repo: options.repo,
+            mode: 'apply',
+            planned: selected.length,
+            completed: details.length,
+            applied,
+            failed,
+            detail,
+          })
+          if (!options.continueOnError)
+            break
+          continue
+        }
+      }
+
       try {
-        const target = await applyOperation(provider, op)
-        appliedIndexes.add(index)
-        await persistRemainingOps(sources.writeRemaining, allOps, appliedIndexes)
+        const target = await applyOperation(provider, effectiveOp)
+        settledIndexes.add(index)
+        await persistRemainingOps(sources.writeRemaining, allOps, settledIndexes)
         const detail: ExecutionResult['details'][number] = {
           op: index + 1,
           action: op.action,
@@ -194,9 +285,19 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
           failed,
           detail,
         })
+
+        const needsLaterBaseline = !isRepoLabelOp(op) && 'baseline' in effectiveOp && effectiveOp.baseline
+          && selected.slice(position + 1).some(entry => !isRepoLabelOp(entry.op) && entry.op.number === op.number && 'baseline' in entry.op && entry.op.baseline)
+        if (needsLaterBaseline) {
+          const snapshot = await provider.fetchItemSnapshot(op.number)
+          const refreshed = baselineForOpAfterOwnWrite(effectiveOp, snapshot)
+          if (refreshed)
+            runtimeBaselines.set(op.number, refreshed)
+        }
       }
       catch (error) {
         failed += 1
+        blockedScopes.add(scope)
         const detail: ExecutionResult['details'][number] = {
           op: index + 1,
           action: op.action,
@@ -227,6 +328,7 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
       planned: selected.length,
       applied,
       failed,
+      ...(needsConfirmation ? { needsConfirmation } : {}),
       details,
     }
 
@@ -236,6 +338,56 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
   catch (error) {
     options.reporter?.onError?.({ error })
     throw error
+  }
+}
+
+function applyRuntimeBaseline(op: PendingOp, baselines: Map<number, OperationBaseline>): PendingOp {
+  if (isRepoLabelOp(op))
+    return op
+  const runtime = baselines.get(op.number)
+  if (!runtime)
+    return op
+  return { ...op, baseline: runtime }
+}
+
+function operationScopeKey(op: PendingOp): string {
+  if (isRepoLabelOp(op))
+    return `repo-label:${op.name}`
+  const prefix = `#${op.number}`
+  switch (op.action) {
+    case 'set-title':
+      return `${prefix}:title`
+    case 'set-body':
+      return `${prefix}:body`
+    case 'add-labels':
+    case 'remove-labels':
+    case 'set-labels':
+      return `${prefix}:labels`
+    case 'add-assignees':
+    case 'remove-assignees':
+    case 'set-assignees':
+      return `${prefix}:assignees`
+    case 'request-reviewers':
+    case 'remove-reviewers':
+      return `${prefix}:reviewers`
+    case 'set-milestone':
+    case 'clear-milestone':
+      return `${prefix}:milestone`
+    case 'add-comment':
+    case 'close-with-comment':
+      return `${prefix}:comments`
+    case 'add-reaction':
+    case 'remove-reaction':
+      return `${prefix}:reaction`
+    case 'approve':
+    case 'request-changes':
+    case 'review-comment':
+      return `${prefix}:review`
+    case 'merge':
+    case 'enqueue-merge':
+      return `${prefix}:merge`
+    default:
+      return `${prefix}:state`
   }
 }
 
@@ -285,7 +437,7 @@ async function applyOperation(provider: RepositoryProvider, op: PendingOp): Prom
   const item = await provider.fetchItemSnapshot(op.number)
   const isPull = item.kind === 'pull'
 
-  if (op.ifUnchangedSince) {
+  if (op.ifUnchangedSince && !op.baseline) {
     const remoteUpdatedAt = item.updatedAt
     if (remoteUpdatedAt && new Date(remoteUpdatedAt).getTime() > new Date(op.ifUnchangedSince).getTime())
       throw diagnostics.GHFS0101({ remoteUpdatedAt })

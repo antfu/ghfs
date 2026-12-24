@@ -1,9 +1,10 @@
 import type { MirrorExtractionCandidate } from '../../core/mirror-extractions'
-import type { PendingOp } from '../types'
+import type { PendingItemOp, PendingOp } from '../types'
 import { readFile } from 'node:fs/promises'
 import { join } from 'pathe'
 import { parse } from 'yaml'
 import { analyzeMirrorEdits } from '../../core/mirror-extractions'
+import { createBaselineForTrackedItem } from '../../core/operation-baseline'
 import { diagnostics, formatInline } from '../../logger'
 import { loadSyncState } from '../../sync/state'
 import { formatIssueNumber } from '../../utils/format'
@@ -59,6 +60,7 @@ export async function loadMirrorSource(storageDir: string): Promise<MirrorSource
     }
 
     const trackedItem = tracked.data.item
+    const baseline = createBaselineForTrackedItem(tracked)
     const itemOps = computeMirrorOps({
       number: tracked.number,
       current: {
@@ -70,7 +72,7 @@ export async function loadMirrorSource(storageDir: string): Promise<MirrorSource
       },
       desired: frontmatter,
       updatedAt: trackedItem.updatedAt,
-    })
+    }).map(op => op.baseline ? op : { ...op, baseline })
     ops.push(...itemOps)
     for (const op of itemOps)
       entries.push({ op, filePath: tracked.filePath })
@@ -94,8 +96,8 @@ interface MirrorCompareInput {
   updatedAt: string
 }
 
-function computeMirrorOps(input: MirrorCompareInput): PendingOp[] {
-  const ops: PendingOp[] = []
+function computeMirrorOps(input: MirrorCompareInput): PendingItemOp[] {
+  const ops: PendingItemOp[] = []
   const ifUnchangedSince = input.updatedAt
 
   if (input.current.title !== input.desired.title) {

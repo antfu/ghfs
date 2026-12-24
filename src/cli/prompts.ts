@@ -1,4 +1,4 @@
-import type { ExecutePrompts } from '../execute'
+import type { ExecuteConflictDecision, ExecuteConflictPrompt, ExecutePrompts } from '../execute'
 import type { PendingOp } from '../execute/types'
 import type { RepoDetectionCandidate } from '../types'
 import { cancel, confirm, isCancel, multiselect, password, select } from '@clack/prompts'
@@ -53,6 +53,7 @@ export function createExecutePrompts(options: CreateExecutePromptsOptions = {}):
   return {
     selectOperations: ops => promptExecuteOperations(ops, options),
     confirmApply: confirmExecuteApply,
+    resolveConflict: (op, conflict) => promptResolveConflict(op, conflict, options),
   }
 }
 
@@ -85,6 +86,29 @@ async function confirmExecuteApply(count: number): Promise<boolean | undefined> 
   if (isCancel(result)) {
     cancel('Execution cancelled')
     return undefined
+  }
+
+  return result
+}
+
+async function promptResolveConflict(
+  op: PendingOp,
+  conflict: ExecuteConflictPrompt,
+  options: CreateExecutePromptsOptions,
+): Promise<ExecuteConflictDecision | undefined> {
+  const result = await select<ExecuteConflictDecision>({
+    message: `${conflict.message}\n${describeCliOperation(op, { tty: true, repo: options.repo })}`,
+    options: [
+      { label: 'Keep op pending (default)', value: 'keep' },
+      { label: 'Continue with current remote state', value: 'continue' },
+      { label: 'Discard op', value: 'discard' },
+    ],
+    initialValue: 'keep',
+  })
+
+  if (isCancel(result)) {
+    cancel('Conflict resolution cancelled')
+    return 'keep'
   }
 
   return result

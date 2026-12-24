@@ -127,6 +127,9 @@ export async function runExecuteCommand(
       apply: runMutations,
       nonInteractive: Boolean(options.nonInteractive),
       continueOnError: Boolean(options.continueOnError),
+      confirmConflict: interactive && prompts.resolveConflict
+        ? async (op, conflict) => (await prompts.resolveConflict!(op, conflict)) ?? 'keep'
+        : undefined,
       onPlan: runMutations ? undefined : ops => printExecutionPlan(printer, ops, repoForRun || undefined),
       onWarning: warning => printer.warn(warning),
       prompts,

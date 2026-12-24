@@ -266,6 +266,13 @@ export interface ProviderItemSnapshot {
   number: number
   kind: IssueKind
   updatedAt: string | null
+  title?: string
+  state?: IssueState
+  labels?: string[]
+  assignees?: string[]
+  milestone?: string | null
+  isDraft?: boolean
+  merged?: boolean
 }
 
 export interface ProviderUpdateCounts {

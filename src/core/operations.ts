@@ -1,4 +1,4 @@
-import type { PendingOp } from '../execute/types'
+import type { OperationBaseline, PendingOp } from '../execute/types'
 
 export type OperationSource = 'execute.yml' | 'execute.md' | 'mirror'
 
@@ -19,7 +19,7 @@ export interface LocatedOperation {
   location: OperationLocation
 }
 
-const SIGNATURE_OMIT = new Set(['ifUnchangedSince', 'origin'])
+const SIGNATURE_OMIT = new Set(['ifUnchangedSince', 'origin', 'baseline'])
 
 export function operationSignature(op: PendingOp): string {
   return stableStringify(stripMetadata(op))
@@ -53,9 +53,30 @@ export function mergeOperationMetadata(current: PendingOp, incoming: PendingOp):
   const currentGuard = 'ifUnchangedSince' in current ? current.ifUnchangedSince : undefined
   const incomingGuard = 'ifUnchangedSince' in incoming ? incoming.ifUnchangedSince : undefined
   const ifUnchangedSince = earliestTimestamp(currentGuard, incomingGuard)
-  if (ifUnchangedSince === currentGuard)
+  const currentBaseline = 'baseline' in current ? current.baseline : undefined
+  const incomingBaseline = 'baseline' in incoming ? incoming.baseline : undefined
+  const baseline = earliestBaseline(currentBaseline, incomingBaseline)
+  if (ifUnchangedSince === currentGuard && baseline === currentBaseline)
     return current
-  return { ...current, ifUnchangedSince } as PendingOp
+  return {
+    ...current,
+    ...(ifUnchangedSince !== undefined ? { ifUnchangedSince } : {}),
+    ...(baseline !== undefined ? { baseline } : {}),
+  } as PendingOp
+}
+
+function earliestBaseline(a?: OperationBaseline, b?: OperationBaseline): OperationBaseline | undefined {
+  if (!a)
+    return b
+  if (!b)
+    return a
+  const at = Date.parse(a.capturedAt)
+  const bt = Date.parse(b.capturedAt)
+  if (Number.isNaN(at))
+    return b
+  if (Number.isNaN(bt))
+    return a
+  return bt < at ? b : a
 }
 
 export function earliestTimestamp(a?: string, b?: string): string | undefined {

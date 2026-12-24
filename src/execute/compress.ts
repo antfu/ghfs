@@ -1,4 +1,4 @@
-import type { MergeMethod, PendingItemOp, PendingLabelsOp, PendingLockOp, PendingMergeOp, PendingOp, PendingOpAiOrigin, PendingReactionOp, PendingRepoLabelOp, PendingReviewOp, PendingUpdateLabelOp } from './types'
+import type { MergeMethod, OperationBaseline, PendingItemOp, PendingLabelsOp, PendingLockOp, PendingMergeOp, PendingOp, PendingOpAiOrigin, PendingReactionOp, PendingRepoLabelOp, PendingReviewOp, PendingUpdateLabelOp } from './types'
 import { isRepoLabelOp } from './types'
 
 type LockReason = PendingLockOp['reason']
@@ -54,6 +54,8 @@ interface ItemState {
   merge: MergeChange | null
   /** Earliest ifUnchangedSince across all ops in the group (most conservative). */
   ifUnchangedSince: string | undefined
+  /** Earliest baseline snapshot across ops in the group. */
+  baseline: OperationBaseline | undefined
 }
 
 function createEmptyState(): ItemState {
@@ -71,6 +73,7 @@ function createEmptyState(): ItemState {
     review: null,
     merge: null,
     ifUnchangedSince: undefined,
+    baseline: undefined,
   }
 }
 
@@ -91,6 +94,20 @@ function mergeAiOrigin(current: PendingOpAiOrigin | null, next: PendingOpAiOrigi
   return { kind: 'ai', model: next.model, confidence: { ...current?.confidence, ...next.confidence } }
 }
 
+function mergeBaseline(current: OperationBaseline | undefined, next: OperationBaseline | undefined): OperationBaseline | undefined {
+  if (!next)
+    return current
+  if (!current)
+    return next
+  const currentTime = Date.parse(current.capturedAt)
+  const nextTime = Date.parse(next.capturedAt)
+  if (Number.isNaN(currentTime))
+    return next
+  if (Number.isNaN(nextTime))
+    return current
+  return nextTime < currentTime ? next : current
+}
+
 function mergeIfUnchangedSince(current: string | undefined, next: string | undefined): string | undefined {
   if (!next)
     return current
@@ -106,6 +123,7 @@ function mergeIfUnchangedSince(current: string | undefined, next: string | undef
 
 function applyOp(state: ItemState, op: PendingItemOp): void {
   state.ifUnchangedSince = mergeIfUnchangedSince(state.ifUnchangedSince, op.ifUnchangedSince)
+  state.baseline = mergeBaseline(state.baseline, op.baseline)
 
   switch (op.action) {
     case 'close': {
@@ -286,7 +304,15 @@ function withLabelOrigin(op: PendingLabelsOp, origin: PendingOpAiOrigin | null):
 
 function emit(number: number, state: ItemState): PendingOp[] {
   const ifUnchangedSince = state.ifUnchangedSince
-  const withBase = <T extends PendingOp>(op: T): T => (ifUnchangedSince ? { ...op, ifUnchangedSince } : op)
+  const baseline = state.baseline
+  const withBase = <T extends PendingOp>(op: T): T => {
+    let next: T = op
+    if (ifUnchangedSince)
+      next = { ...next, ifUnchangedSince }
+    if (baseline)
+      next = { ...next, baseline }
+    return next
+  }
   const out: PendingOp[] = []
 
   if (state.title != null)

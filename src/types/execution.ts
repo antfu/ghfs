@@ -8,6 +8,8 @@ export interface ExecutionResult {
   applied: number
   planned: number
   failed: number
+  needsConfirmation?: number
+  needsReview?: number
   details: Array<{
     op: number
     action: string
@@ -16,7 +18,7 @@ export interface ExecutionResult {
     /** Label name for repo-level label ops. */
     label?: string
     target?: IssueKind
-    status: 'planned' | 'applied' | 'failed' | 'skipped'
+    status: 'planned' | 'applied' | 'failed' | 'skipped' | 'needs-confirmation' | 'needs-review'
     message: string
   }>
 }

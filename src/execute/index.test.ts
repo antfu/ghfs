@@ -611,6 +611,169 @@ describe('executePendingChanges', () => {
     expect(reporter.onError).toHaveBeenCalledTimes(1)
     await cleanupTempFile(executeFilePath)
   })
+  it('marks a baseline mismatch as needs-confirmation and leaves the op queued', async () => {
+    const executeFilePath = await createTempExecuteFile([
+      '- action: set-title',
+      '  number: 1',
+      '  title: New title',
+      '  baseline:',
+      '    capturedAt: "2026-01-01T00:00:00.000Z"',
+      '    item:',
+      '      title: Old title',
+      '      state: open',
+      '      labels: [a]',
+      '      assignees: []',
+      '      milestone: null',
+      '      updatedAt: "2026-01-02T00:00:00.000Z"',
+      '',
+    ].join('\n'))
+    const actionSetTitle = vi.fn(async () => {})
+    const provider = createMockProvider({
+      actionSetTitle,
+      fetchItemSnapshot: vi.fn(async () => ({
+        number: 1,
+        kind: 'issue' as const,
+        updatedAt: '2026-01-03T00:00:00.000Z',
+        title: 'Old title',
+        state: 'open' as const,
+        labels: ['changed'],
+        assignees: [],
+        milestone: null,
+      })),
+    })
+
+    const result = await executePendingChanges({
+      config: createConfig(),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      executeFilePath,
+      apply: true,
+      nonInteractive: true,
+      continueOnError: true,
+    })
+
+    expect(result.applied).toBe(0)
+    expect(result.needsConfirmation).toBe(1)
+    expect(result.details[0]?.status).toBe('needs-confirmation')
+    expect(actionSetTitle).not.toHaveBeenCalled()
+    expect(await readAndValidateExecuteFile(executeFilePath)).toHaveLength(1)
+    await cleanupTempFile(executeFilePath)
+  })
+
+  it('lets confirmation continue with the current remote state', async () => {
+    const executeFilePath = await createTempExecuteFile([
+      '- action: set-title',
+      '  number: 1',
+      '  title: New title',
+      '  baseline:',
+      '    capturedAt: "2026-01-01T00:00:00.000Z"',
+      '    item:',
+      '      title: Old title',
+      '      state: open',
+      '      labels: [a]',
+      '      assignees: []',
+      '      milestone: null',
+      '      updatedAt: "2026-01-02T00:00:00.000Z"',
+      '',
+    ].join('\n'))
+    const actionSetTitle = vi.fn(async () => {})
+    const provider = createMockProvider({
+      actionSetTitle,
+      fetchItemSnapshot: vi.fn(async () => ({
+        number: 1,
+        kind: 'issue' as const,
+        updatedAt: '2026-01-03T00:00:00.000Z',
+        title: 'Old title',
+        state: 'open' as const,
+        labels: ['changed'],
+        assignees: [],
+        milestone: null,
+      })),
+    })
+
+    const result = await executePendingChanges({
+      config: createConfig(),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      executeFilePath,
+      apply: true,
+      nonInteractive: true,
+      continueOnError: false,
+      confirmConflict: () => 'continue',
+    })
+
+    expect(actionSetTitle).toHaveBeenCalledWith(1, 'New title')
+    expect(result.applied).toBe(1)
+    await cleanupTempFile(executeFilePath)
+  })
+
+  it('refreshes the baseline after its own write so later ops on the same item continue', async () => {
+    const executeFilePath = await createTempExecuteFile([
+      '- action: set-title',
+      '  number: 1',
+      '  title: New title',
+      '  baseline: &baseline',
+      '    capturedAt: "2026-01-01T00:00:00.000Z"',
+      '    item:',
+      '      title: Old title',
+      '      state: open',
+      '      labels: [a]',
+      '      assignees: []',
+      '      milestone: null',
+      '      updatedAt: "2026-01-02T00:00:00.000Z"',
+      '- action: add-labels',
+      '  number: 1',
+      '  labels: [b]',
+      '  baseline: *baseline',
+      '',
+    ].join('\n'))
+    const state = {
+      title: 'Old title',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+      labels: ['a'],
+    }
+    const actionSetTitle = vi.fn(async () => {
+      state.title = 'New title'
+      state.updatedAt = '2026-01-03T00:00:00.000Z'
+    })
+    const actionAddLabels = vi.fn(async () => {
+      state.labels = ['a', 'b']
+      state.updatedAt = '2026-01-03T00:00:01.000Z'
+    })
+    const provider = createMockProvider({
+      actionSetTitle,
+      actionAddLabels,
+      fetchItemSnapshot: vi.fn(async () => ({
+        number: 1,
+        kind: 'issue' as const,
+        updatedAt: state.updatedAt,
+        title: state.title,
+        state: 'open' as const,
+        labels: [...state.labels],
+        assignees: [],
+        milestone: null,
+      })),
+    })
+
+    const result = await executePendingChanges({
+      config: createConfig(),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      executeFilePath,
+      apply: true,
+      nonInteractive: true,
+      continueOnError: false,
+    })
+
+    expect(actionSetTitle).toHaveBeenCalledTimes(1)
+    expect(actionAddLabels).toHaveBeenCalledWith(1, ['b'])
+    expect(result.applied).toBe(2)
+    expect(result.needsConfirmation).toBeUndefined()
+    await cleanupTempFile(executeFilePath)
+  })
 })
 
 function createMockProvider(overrides: Partial<RepositoryProvider> = {}): RepositoryProvider {

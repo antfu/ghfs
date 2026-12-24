@@ -496,11 +496,27 @@ async function fetchItemSnapshot(
   })
 
   const issue = result.data as GitHubIssue
-  return {
+  const snapshot: ProviderItemSnapshot = {
     number,
     kind: issue.pull_request ? 'pull' : 'issue',
     updatedAt: issue.updated_at ?? null,
+    title: issue.title,
+    state: issue.state === 'closed' ? 'closed' : 'open',
+    labels: Array.isArray(issue.labels) ? issue.labels.map(label => typeof label === 'string' ? label : label.name).filter((name): name is string => Boolean(name)) : [],
+    assignees: Array.isArray(issue.assignees) ? issue.assignees.map(assignee => assignee.login).filter((login): login is string => Boolean(login)) : [],
+    milestone: issue.milestone ? issue.milestone.title : null,
   }
+  if (issue.pull_request) {
+    try {
+      const pull = await octokit.rest.pulls.get({ owner, repo, pull_number: number })
+      snapshot.isDraft = pull.data.draft
+      snapshot.merged = pull.data.merged
+    }
+    catch {
+      // Best-effort snapshot enrichment for pull-only states.
+    }
+  }
+  return snapshot
 }
 
 async function fetchRepository(octokit: Octokit, owner: string, repo: string, bumpRequestCount: BumpRequestCount): Promise<ProviderRepository> {

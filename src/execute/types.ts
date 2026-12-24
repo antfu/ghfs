@@ -10,11 +10,37 @@ export interface PendingOpAiOrigin {
   confidence: Record<string, number>
 }
 
+export interface OperationBaselineItem {
+  title?: string
+  state?: 'open' | 'closed'
+  labels?: string[]
+  assignees?: string[]
+  milestone?: string | null
+  updatedAt?: string
+  isDraft?: boolean
+  merged?: boolean
+}
+
+export interface OperationBaselineReference {
+  number: number
+  updatedAt?: string
+  state?: 'open' | 'closed'
+  merged?: boolean
+  isDraft?: boolean
+}
+
+export interface OperationBaseline {
+  capturedAt: string
+  item?: OperationBaselineItem
+  references?: OperationBaselineReference[]
+}
+
 export interface PendingOpBase {
   number: number
   action: ActionName
   ifUnchangedSince?: string
   origin?: PendingOpAiOrigin
+  baseline?: OperationBaseline
 }
 
 export interface PendingTitleOp extends PendingOpBase {

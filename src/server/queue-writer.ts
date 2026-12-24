@@ -4,12 +4,15 @@ import type { QueueState } from './types'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'pathe'
 import { EXECUTE_MD_FILE_NAME } from '../constants'
+import { createOperationBaseline } from '../core/operation-baseline'
 import { withProjectWriter } from '../core/project-writer'
 import { compressOps } from '../execute/compress'
 import { ensureExecuteArtifacts } from '../execute/schema'
 import { readExecuteMdFile, stringifyExecuteMd } from '../execute/sources/execute-md'
+import { isRepoLabelOp } from '../execute/types'
 import { readAndValidateExecuteFileWithSource, writeExecuteFile } from '../execute/validate'
 import { diagnostics } from '../logger'
+import { loadSyncState } from '../sync/state'
 import { pathExists } from '../utils/fs'
 import { buildQueueState } from './queue-builder'
 
@@ -21,7 +24,14 @@ export async function addQueueOps(options: BuildQueueStateOptions, ops: PendingO
   return withProjectWriter(options.storageDirAbsolute, async () => {
     await ensureExecuteArtifacts(options.executeFilePath)
     const current = await readAndValidateExecuteFileWithSource(options.executeFilePath)
-    const next = compressOps([...current.ops, ...ops])
+    const syncState = await loadSyncState(options.storageDirAbsolute)
+    const prepared = ops.map((op) => {
+      if (isRepoLabelOp(op) || op.baseline)
+        return op
+      const baseline = createOperationBaseline(op, syncState)
+      return baseline ? { ...op, baseline } : op
+    })
+    const next = compressOps([...current.ops, ...prepared])
     await writeExecuteFile(options.executeFilePath, next)
     return buildQueueState(options)
   })
