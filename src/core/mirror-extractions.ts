@@ -8,6 +8,7 @@ import { readAndValidateExecuteFileWithSource, writeExecuteFile } from '../execu
 import { MIRROR_COMMENTS_END, MIRROR_COMMENTS_START, MIRROR_DESCRIPTION_END, MIRROR_DESCRIPTION_START, renderIssueMarkdown } from '../sync/markdown'
 import { loadSyncState } from '../sync/state'
 import { writeFileEnsured } from '../utils/fs'
+import { mergeMirrorFields, mirrorFieldsFromItem, parseMirrorFrontmatter } from '../utils/mirror-fields'
 import { normalizeReactions } from '../utils/reactions'
 import { createOperationBaseline } from './operation-baseline'
 import { withProjectWriter } from './project-writer'
@@ -48,14 +49,16 @@ export function readMirrorSections(markdown: string): MirrorSections | undefined
   return { description, comments }
 }
 
-export function createMirrorBaseline(markdown: string): SyncItemState['mirrorBaseline'] {
+export function createMirrorBaseline(markdown: string): NonNullable<SyncItemState['mirrorBaseline']> {
   const sections = readMirrorSections(markdown)
   if (!sections)
     throw new Error('Cannot create mirror baseline without section markers')
+  const fields = parseMirrorFrontmatter(markdown)
   return {
     version: 1,
     description: sections.description,
     comments: sections.comments,
+    fields,
   }
 }
 
@@ -161,6 +164,57 @@ export function renderTrackedItemMarkdown(tracked: SyncItemState, repoSlug: stri
     })),
     pr: tracked.data.pull,
   })
+}
+
+export function mergeLocalMirrorMarkdown(input: {
+  repoSlug: string
+  localMarkdown: string
+  baseTracked: SyncItemState
+  remoteTracked: SyncItemState
+  baseline: NonNullable<SyncItemState['mirrorBaseline']>
+  syncedAt: string
+}): { markdown: string, baseline: NonNullable<SyncItemState['mirrorBaseline']> } | undefined {
+  const localFields = parseMirrorFrontmatter(input.localMarkdown)
+  const localSections = readMirrorSections(input.localMarkdown)
+  if (!localFields || !localSections)
+    return undefined
+
+  const remoteCanonical = renderTrackedItemMarkdown(input.remoteTracked, input.repoSlug, input.syncedAt)
+  const remoteSections = readMirrorSections(remoteCanonical)
+  if (!remoteSections)
+    return undefined
+
+  const baseFields = input.baseline.fields ?? mirrorFieldsFromItem(input.baseTracked.data.item)
+  const remoteFields = mirrorFieldsFromItem(input.remoteTracked.data.item)
+  const mergedFields = mergeMirrorFields(baseFields, localFields, remoteFields)
+  const mergedTracked: SyncItemState = {
+    ...input.remoteTracked,
+    data: {
+      ...input.remoteTracked.data,
+      item: {
+        ...input.remoteTracked.data.item,
+        ...mergedFields,
+      },
+    },
+  }
+  let markdown = renderTrackedItemMarkdown(mergedTracked, input.repoSlug, input.syncedAt)
+
+  const localDescription = localSections.description.trim()
+  const baselineDescription = input.baseline.description.trim()
+  const remoteDescription = remoteSections.description.trim()
+  if (localDescription !== baselineDescription && localDescription !== remoteDescription)
+    markdown = replaceBetween(markdown, MIRROR_DESCRIPTION_START, MIRROR_DESCRIPTION_END, localDescription)
+
+  const localComments = localSections.comments.trim()
+  const baselineComments = input.baseline.comments.trim()
+  const remoteComments = remoteSections.comments.trim()
+  if (localComments !== baselineComments && localComments !== remoteComments)
+    markdown = replaceBetween(markdown, MIRROR_COMMENTS_START, MIRROR_COMMENTS_END, localComments)
+
+  return {
+    markdown,
+    baseline: createMirrorBaseline(remoteCanonical),
+  }
 }
 
 export async function confirmMirrorExtraction(options: {

@@ -3,10 +3,11 @@ import type { ItemSyncStats, PatchPlan, PreparedIssueCandidate, SyncContext } fr
 import { readdir, readFile } from 'node:fs/promises'
 import { basename, join } from 'pathe'
 import { CLOSED_DIR_NAME, ISSUE_DIR_NAME, PULL_DIR_NAME } from '../constants'
-import { applyMirrorBaseline, renderTrackedItemMarkdown } from '../core/mirror-extractions'
+import { applyMirrorBaseline, mergeLocalMirrorMarkdown, readMirrorSections, renderTrackedItemMarkdown } from '../core/mirror-extractions'
 import { diagnostics } from '../logger'
 import { formatIssueNumber } from '../utils/format'
 import { movePath, pathExists, removePatchIfExists, removePath, writeFileEnsured } from '../utils/fs'
+import { parseMirrorFrontmatter, readMirrorMarkdownTimestamp } from '../utils/mirror-fields'
 import {
   getExistingMarkdownPaths,
   moveMarkdownByState,
@@ -16,13 +17,22 @@ import {
 } from './sync-repository-storage'
 import { relativeToStorage, resolvePatchPlan, shouldDropUntrackedClosedItem, shouldSyncPrDetails } from './sync-repository-utils'
 
-async function hasLocalMarkdownEdits(context: SyncContext, tracked: SyncItemState): Promise<boolean> {
+type LocalMarkdownInspection
+  = | { mode: 'missing' | 'unchanged' }
+    | { mode: 'merge' | 'preserve', markdown: string }
+
+async function inspectLocalMarkdown(context: SyncContext, tracked: SyncItemState): Promise<LocalMarkdownInspection> {
   const markdownPath = join(context.storageDirAbsolute, tracked.filePath)
   if (!await pathExists(markdownPath))
-    return false
+    return { mode: 'missing' }
   const local = await readFile(markdownPath, 'utf8')
-  const expected = renderTrackedItemMarkdown(tracked, context.repoSlug, tracked.lastSyncedAt)
-  return local !== expected
+  const syncedAt = readMirrorMarkdownTimestamp(local) ?? tracked.lastSyncedAt
+  const expected = renderTrackedItemMarkdown(tracked, context.repoSlug, syncedAt)
+  if (local === expected)
+    return { mode: 'unchanged' }
+  if (parseMirrorFrontmatter(local) && readMirrorSections(local))
+    return { mode: 'merge', markdown: local }
+  return { mode: 'preserve', markdown: local }
 }
 
 export async function prepareIssueCandidateSync(context: SyncContext, issue: ProviderItem): Promise<PreparedIssueCandidate> {
@@ -30,8 +40,8 @@ export async function prepareIssueCandidateSync(context: SyncContext, issue: Pro
   const kind = issue.kind
   const state = issue.state
   const tracked = context.syncState.items[String(number)]
-  const preserveLocal = tracked?.mirrorBaseline ? await hasLocalMarkdownEdits(context, tracked) : false
   const previousBaseline = tracked?.mirrorBaseline
+  const inspection = tracked?.mirrorBaseline ? await inspectLocalMarkdown(context, tracked) : undefined
   const paths = await resolveIssuePaths(context.storageDirAbsolute, kind, number, issue.title, state, tracked?.filePath)
 
   const patchPlan = resolvePatchPlan(context.config.sync.patches, kind, state)
@@ -92,15 +102,58 @@ export async function prepareIssueCandidateSync(context: SyncContext, issue: Pro
     patchPlan.shouldWritePatch ? paths.patchPath : undefined,
     data,
   )
-  if (preserveLocal && previousBaseline)
+  if (previousBaseline)
     context.syncState.items[String(number)]!.mirrorBaseline = previousBaseline
 
   const resolvedAction = resolveSyncAction(shouldWrite, paths, state)
+  if (inspection?.mode === 'preserve') {
+    return {
+      number,
+      kind,
+      state,
+      action: resolvedAction !== 'remove' ? 'skip' : resolvedAction,
+      paths,
+      patchPlan,
+    }
+  }
+
+  const remoteTracked = context.syncState.items[String(number)]
+  if (inspection?.mode === 'merge' && previousBaseline && tracked && remoteTracked && resolvedAction !== 'remove' && resolvedAction !== 'skip') {
+    const merged = mergeLocalMirrorMarkdown({
+      repoSlug: context.repoSlug,
+      localMarkdown: inspection.markdown,
+      baseTracked: tracked,
+      remoteTracked,
+      baseline: previousBaseline,
+      syncedAt: context.syncedAt,
+    })
+    if (!merged) {
+      return {
+        number,
+        kind,
+        state,
+        action: 'skip',
+        paths,
+        patchPlan,
+      }
+    }
+    return {
+      number,
+      kind,
+      state,
+      action: resolvedAction,
+      paths,
+      patchPlan,
+      mergedMarkdown: merged.markdown,
+      mirrorBaseline: merged.baseline,
+    }
+  }
+
   return {
     number,
     kind,
     state,
-    action: preserveLocal && resolvedAction !== 'remove' ? 'skip' : resolvedAction,
+    action: resolvedAction,
     paths,
     patchPlan,
   }
@@ -150,7 +203,9 @@ export async function materializePreparedIssue(context: SyncContext, candidate: 
     })
   }
 
-  const markdown = buildTrackedMarkdown(context, tracked)
+  const markdown = candidate.mergedMarkdown ?? buildTrackedMarkdown(context, tracked)
+  if (candidate.mergedMarkdown && candidate.mirrorBaseline)
+    tracked.mirrorBaseline = candidate.mirrorBaseline
 
   const moved = await moveMarkdownByState(paths, state)
   await writeFileEnsured(paths.targetPath, markdown)
@@ -188,8 +243,11 @@ export async function rematerializeTrackedMarkdown(context: SyncContext): Promis
     )
 
     processed += 1
-    if (tracked.mirrorBaseline && await hasLocalMarkdownEdits(context, tracked))
-      continue
+    if (tracked.mirrorBaseline) {
+      const inspection = await inspectLocalMarkdown(context, tracked)
+      if (inspection.mode === 'merge' || inspection.mode === 'preserve')
+        continue
+    }
 
     moved += await moveMarkdownByState(paths, tracked.state)
     await writeFileEnsured(paths.targetPath, buildTrackedMarkdown(context, tracked))

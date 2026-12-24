@@ -1,14 +1,15 @@
 import type { MirrorExtractionCandidate } from '../../core/mirror-extractions'
+import type { MirrorFields } from '../../utils/mirror-fields'
 import type { PendingItemOp, PendingOp } from '../types'
 import { readFile } from 'node:fs/promises'
 import { join } from 'pathe'
-import { parse } from 'yaml'
 import { analyzeMirrorEdits } from '../../core/mirror-extractions'
 import { createBaselineForTrackedItem } from '../../core/operation-baseline'
 import { diagnostics, formatInline } from '../../logger'
 import { loadSyncState } from '../../sync/state'
 import { formatIssueNumber } from '../../utils/format'
 import { pathExists } from '../../utils/fs'
+import { normalizeMilestone, parseMirrorFrontmatter, sameStringSet } from '../../utils/mirror-fields'
 
 export interface MirrorSourceEntry {
   op: PendingOp
@@ -41,7 +42,7 @@ export async function loadMirrorSource(storageDir: string): Promise<MirrorSource
     }
 
     const raw = await readFile(markdownPath, 'utf8')
-    const frontmatter = parseFrontmatter(raw)
+    const frontmatter = parseMirrorFrontmatter(raw)
     if (!frontmatter) {
       warnings.push(formatInline(diagnostics.GHFS0161({
         issue: formatIssueNumber(tracked.number, { repo }),
@@ -79,14 +80,6 @@ export async function loadMirrorSource(storageDir: string): Promise<MirrorSource
   }
 
   return { ops, entries, extractions, warnings }
-}
-
-interface MirrorFields {
-  title: string
-  state: 'open' | 'closed'
-  labels: string[]
-  assignees: string[]
-  milestone: string | null
 }
 
 interface MirrorCompareInput {
@@ -185,79 +178,6 @@ function computeMirrorOps(input: MirrorCompareInput): PendingItemOp[] {
   }
 
   return ops
-}
-
-function parseFrontmatter(raw: string): MirrorFields | undefined {
-  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
-  if (!match)
-    return undefined
-
-  let parsed: unknown
-  try {
-    parsed = parse(match[1])
-  }
-  catch {
-    return undefined
-  }
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-    return undefined
-
-  const data = parsed as Record<string, unknown>
-  const title = typeof data.title === 'string' && data.title.trim().length > 0
-    ? data.title
-    : undefined
-  const state = data.state === 'open' || data.state === 'closed'
-    ? data.state
-    : undefined
-
-  if (!title || !state)
-    return undefined
-
-  const labels = normalizeStringArray(data.labels ?? data.tags)
-  const assignees = normalizeStringArray(data.assignees)
-  const milestone = normalizeMilestone(data.milestone)
-
-  return {
-    title,
-    state,
-    labels,
-    assignees,
-    milestone,
-  }
-}
-
-function normalizeStringArray(value: unknown): string[] {
-  if (!Array.isArray(value))
-    return []
-
-  const unique = new Set<string>()
-  for (const entry of value) {
-    if (typeof entry !== 'string')
-      continue
-    const normalized = entry.trim()
-    if (!normalized)
-      continue
-    unique.add(normalized)
-  }
-
-  return [...unique]
-}
-
-function sameStringSet(left: string[], right: string[]): boolean {
-  if (left.length !== right.length)
-    return false
-
-  const sortedLeft = [...left].sort()
-  const sortedRight = [...right].sort()
-  return sortedLeft.every((value, index) => value === sortedRight[index])
-}
-
-function normalizeMilestone(value: unknown): string | null {
-  if (typeof value !== 'string')
-    return null
-  const normalized = value.trim()
-  return normalized.length > 0 ? normalized : null
 }
 
 function diffStrings(source: string[], target: string[]): string[] {

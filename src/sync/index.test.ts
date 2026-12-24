@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveAiConfig } from '../config/load'
+import { createMirrorBaseline, renderTrackedItemMarkdown } from '../core/mirror-extractions'
+import { loadMirrorSource } from '../execute/sources/mirror'
 import { GHFS_VERSION } from '../meta'
 import { syncRepository } from './index'
 import { getSyncStatePath, loadSyncState } from './state'
@@ -1011,6 +1013,235 @@ describe('syncRepository', () => {
       provider: createMockProvider({ paginateItems }),
     })
     await expect(readFile(markdownPath, 'utf8')).resolves.toBe(localEdit)
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('updates the local markdown for remote changes after a timestamp-only drift', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-timestamp-drift-'))
+    const storageDir = join(cwd, '.ghfs')
+    const issuesDir = join(storageDir, 'issues')
+    await mkdir(issuesDir, { recursive: true })
+    const tracked = createTrackedItem({
+      number: 1,
+      kind: 'issue',
+      state: 'open',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+      filePath: 'issues/00001-issue-1.md',
+    })
+    const previousMarkdown = renderTrackedItemMarkdown(tracked, 'owner/repo', '2026-01-03T00:00:00.000Z')
+    await writeFile(join(issuesDir, '00001-issue-1.md'), previousMarkdown, 'utf8')
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      ghfsVersion: GHFS_VERSION,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-05T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-01T00:00:00.000Z',
+      items: {
+        1: {
+          ...tracked,
+          // A skipped sync advanced the tracked timestamp without rewriting the file.
+          lastSyncedAt: '2026-01-05T00:00:00.000Z',
+          mirrorBaseline: createMirrorBaseline(previousMarkdown),
+        },
+      },
+      executions: [],
+    }, null, 2), 'utf8')
+    const paginateItems = vi.fn(async function* () {
+      yield [{
+        ...createIssue({
+          number: 1,
+          kind: 'issue',
+          state: 'open',
+          updatedAt: '2026-01-10T00:00:00.000Z',
+          title: 'Issue 1',
+        }),
+        labels: ['documentation'],
+      }]
+    })
+
+    await syncRepository({
+      config: createConfig(cwd),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider: createMockProvider({ paginateItems }),
+      full: true,
+    })
+
+    const markdown = await readFile(join(issuesDir, '00001-issue-1.md'), 'utf8')
+    expect(markdown).toContain('  - documentation')
+    const mirror = await loadMirrorSource(storageDir)
+    expect(mirror.ops).toEqual([])
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('keeps locally edited fields while applying remote changes without mirror reverse ops', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-merge-local-fields-'))
+    const storageDir = join(cwd, '.ghfs')
+    const issuesDir = join(storageDir, 'issues')
+    await mkdir(issuesDir, { recursive: true })
+    const tracked = createTrackedItem({
+      number: 1,
+      kind: 'issue',
+      state: 'open',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+      filePath: 'issues/00001-issue-1.md',
+    })
+    const previousMarkdown = renderTrackedItemMarkdown(tracked, 'owner/repo', '2026-01-02T00:00:00.000Z')
+    const markdownPath = join(issuesDir, '00001-issue-1.md')
+    await writeFile(markdownPath, previousMarkdown.replace('title: Issue 1', 'title: Local title'), 'utf8')
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      ghfsVersion: GHFS_VERSION,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-02T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-01T00:00:00.000Z',
+      items: {
+        1: {
+          ...tracked,
+          mirrorBaseline: createMirrorBaseline(previousMarkdown),
+        },
+      },
+      executions: [],
+    }, null, 2), 'utf8')
+    const paginateItems = vi.fn(async function* () {
+      yield [{
+        ...createIssue({
+          number: 1,
+          kind: 'issue',
+          state: 'open',
+          updatedAt: '2026-01-10T00:00:00.000Z',
+          title: 'Issue 1',
+        }),
+        labels: ['documentation'],
+      }]
+    })
+
+    await syncRepository({
+      config: createConfig(cwd),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider: createMockProvider({ paginateItems }),
+      full: true,
+    })
+
+    const markdown = await readFile(markdownPath, 'utf8')
+    expect(markdown).toContain('title: Local title')
+    expect(markdown).toContain('  - documentation')
+    const mirror = await loadMirrorSource(storageDir)
+    expect(mirror.ops).toMatchObject([{ action: 'set-title', number: 1, title: 'Local title' }])
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('keeps locally edited body while applying remote metadata without mirror reverse ops', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-merge-local-body-'))
+    const storageDir = join(cwd, '.ghfs')
+    const issuesDir = join(storageDir, 'issues')
+    await mkdir(issuesDir, { recursive: true })
+    const tracked = createTrackedItem({
+      number: 1,
+      kind: 'issue',
+      state: 'open',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+      filePath: 'issues/00001-issue-1.md',
+    })
+    const previousMarkdown = renderTrackedItemMarkdown(tracked, 'owner/repo', '2026-01-02T00:00:00.000Z')
+    const markdownPath = join(issuesDir, '00001-issue-1.md')
+    await writeFile(markdownPath, previousMarkdown.replace('Issue 1 body', 'Local body edit'), 'utf8')
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      ghfsVersion: GHFS_VERSION,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-02T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-01T00:00:00.000Z',
+      items: {
+        1: {
+          ...tracked,
+          mirrorBaseline: createMirrorBaseline(previousMarkdown),
+        },
+      },
+      executions: [],
+    }, null, 2), 'utf8')
+    const paginateItems = vi.fn(async function* () {
+      yield [{
+        ...createIssue({
+          number: 1,
+          kind: 'issue',
+          state: 'open',
+          updatedAt: '2026-01-10T00:00:00.000Z',
+          title: 'Issue 1',
+        }),
+        labels: ['documentation'],
+      }]
+    })
+
+    await syncRepository({
+      config: createConfig(cwd),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider: createMockProvider({ paginateItems }),
+      full: true,
+    })
+
+    const markdown = await readFile(markdownPath, 'utf8')
+    expect(markdown).toContain('Local body edit')
+    expect(markdown).toContain('  - documentation')
+    const mirror = await loadMirrorSource(storageDir)
+    expect(mirror.ops).toEqual([])
+    expect(mirror.extractions).toMatchObject([{ action: 'set-body', number: 1, body: 'Local body edit' }])
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('keeps the mirror baseline when an unchanged item is skipped', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-keep-baseline-'))
+    const storageDir = join(cwd, '.ghfs')
+    const issuesDir = join(storageDir, 'issues')
+    await mkdir(issuesDir, { recursive: true })
+    const tracked = createTrackedItem({
+      number: 1,
+      kind: 'issue',
+      state: 'open',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+      filePath: 'issues/00001-issue-1.md',
+    })
+    const previousMarkdown = renderTrackedItemMarkdown(tracked, 'owner/repo', '2026-01-02T00:00:00.000Z')
+    await writeFile(join(issuesDir, '00001-issue-1.md'), previousMarkdown, 'utf8')
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      ghfsVersion: GHFS_VERSION,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-02T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-01T00:00:00.000Z',
+      items: {
+        1: {
+          ...tracked,
+          mirrorBaseline: createMirrorBaseline(previousMarkdown),
+        },
+      },
+      executions: [],
+    }, null, 2), 'utf8')
+    const paginateItems = vi.fn(async function* () {
+      yield [createIssue({
+        number: 1,
+        kind: 'issue',
+        state: 'open',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+        title: 'Issue 1',
+      })]
+    })
+
+    const summary = await syncRepository({
+      config: createConfig(cwd),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider: createMockProvider({ paginateItems }),
+      full: true,
+    })
+
+    expect(summary.skipped).toBe(1)
+    expect(summary.written).toBe(0)
+    const state = await loadSyncState(storageDir)
+    expect(state.items['1']?.mirrorBaseline?.description).toBe('Issue 1 body')
+    expect(state.items['1']?.mirrorBaseline?.fields).toMatchObject({ title: 'Issue 1', labels: [] })
     await rm(cwd, { recursive: true, force: true })
   })
 
