@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{
 })
 
 const classes = computed(() => {
-  const base = props.size === 'xs' ? 'text-[10px] px-1 py-0' : ''
+  const base = props.size === 'xs' ? 'text-[0.625rem] px-1 py-0' : ''
   if (props.variant === 'solid') {
     const c = props.color
     return `badge bg-${c}-500 text-white border border-${c}-500 ${base}`
@@ -25,7 +25,7 @@ const classes = computed(() => {
 
 <template>
   <span :class="classes" :data-testid="dataTestid">
-    <span v-if="icon" :class="icon" class="mr-1" :style="size === 'xs' ? 'font-size: 10px' : ''" />
+    <span v-if="icon" :class="icon" class="mr-1" :style="size === 'xs' ? 'font-size: 0.625rem' : ''" />
     <slot />
   </span>
 </template>

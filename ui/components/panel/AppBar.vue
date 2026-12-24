@@ -1,9 +1,19 @@
 <script setup lang="ts">
+import type { CommandBinding } from '../../composables/useCommands'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from '#imports'
-import { useDark } from '@vueuse/core'
+import { useDark, useMediaQuery } from '@vueuse/core'
+import {
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuRoot,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from 'reka-ui'
 import { useActiveProjectId, useAppState } from '../../composables/useAppState'
 import { useCardsMode } from '../../composables/useCardsMode'
+import { useCommand } from '../../composables/useCommands'
 import { useHubQueue } from '../../composables/useHubQueue'
 import { useHubState } from '../../composables/useHubState'
 import { useHubUiState } from '../../composables/useHubUiState'
@@ -14,6 +24,7 @@ import { useRpc } from '../../composables/useRpc'
 import DisplayProjectIcon from '../display/ProjectIcon.vue'
 import HubProjectSwitcher from '../hub/ProjectSwitcher.vue'
 import UiIconButton from '../ui/IconButton.vue'
+import UiKbd from '../ui/Kbd.vue'
 import UiWithCommand from '../ui/WithCommand.vue'
 import PanelForceSyncDialog from './ForceSyncDialog.vue'
 
@@ -97,15 +108,79 @@ const syncTooltip = computed(() => {
 })
 
 const syncing = computed(() => (props.mode === 'hub' ? hubUi.syncingAll.value : state.syncing.value))
+
+const projectSyncCommand = useCommand('action.sync')
+const hubSyncCommand = useCommand('hub.sync-all')
+const queueCommand = useCommand('action.queue')
+const aiCommand = useCommand('ai.suggest-all-labels')
+const settingsCommand = useCommand('settings.open')
+const themeCommand = useCommand('action.theme')
+
+const projectCompact = useMediaQuery('(max-width: 330px)')
+const hubCompact = useMediaQuery('(max-width: 460px)')
+const compactActions = computed(() => (props.mode === 'hub' ? hubCompact.value : projectCompact.value))
+
+const menuItemClass = 'flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md cursor-default select-none outline-none data-[highlighted]:bg-active data-[disabled]:op-50 data-[disabled]:pointer-events-none'
+
+const syncMenuDisabled = computed(() => {
+  if (syncing.value || offline.value)
+    return true
+  return props.mode === 'hub' ? !hubSyncCommand.active.value : !hasToken.value || !projectSyncCommand.active.value
+})
+
+function runSyncFromMenu() {
+  if (syncMenuDisabled.value)
+    return
+  const binding = props.mode === 'hub' ? hubSyncCommand : projectSyncCommand
+  void binding.command.value?.run()
+}
+
+function runQueueFromMenu() {
+  if (!queueCommand.active.value)
+    return
+  void queueCommand.command.value?.run()
+}
+
+interface OverflowAction {
+  id: string
+  icon: string
+  label: string
+  disabled: boolean
+  testid: string
+  run: () => void
+}
+
+function overflowAction(id: string, icon: string, label: string, binding: CommandBinding, testid: string): OverflowAction {
+  return {
+    id,
+    icon,
+    label,
+    disabled: !binding.active.value,
+    testid,
+    run: () => {
+      if (binding.active.value)
+        void binding.command.value?.run()
+    },
+  }
+}
+
+const overflowActions = computed<OverflowAction[]>(() => {
+  const actions: OverflowAction[] = []
+  if (props.mode === 'project' && hasAi.value)
+    actions.push(overflowAction('ai.suggest-all-labels', 'i-ph-sparkle-duotone', 'Suggest labels', aiCommand, 'navbar-menu-suggest-labels'))
+  actions.push(overflowAction('settings.open', 'i-ph-gear-six-duotone', 'Settings', settingsCommand, 'navbar-menu-settings'))
+  actions.push(overflowAction('action.theme', isDark.value ? 'i-ph-sun-duotone' : 'i-ph-moon-duotone', isDark.value ? 'Light mode' : 'Dark mode', themeCommand, 'navbar-menu-theme'))
+  return actions
+})
 </script>
 
 <template>
   <header
-    class="sticky top-0 z-nav panel-floating border-x-0 border-t-0 flex flex-none items-center gap-2 px-4 h-14"
+    class="sticky top-0 z-nav panel-floating border-x-0 border-t-0 flex flex-none items-center gap-1 px-3 md:gap-2 md:px-4 h-14"
     data-testid="navbar"
   >
-    <div class="flex items-center gap-2 min-w-0 flex-none">
-      <UiWithCommand v-if="showHubBack" v-slot="{ execute, disabled }" command="hub.back">
+    <div class="flex items-center gap-1 sm:gap-2 min-w-0" :class="mode === 'project' ? 'flex-1' : 'flex-none'">
+      <UiWithCommand v-if="showHubBack" v-slot="{ execute, disabled }" command="hub.back" placement="badge">
         <UiIconButton
           icon="i-octicon-organization-16"
           tooltip="Back to hub home"
@@ -118,7 +193,7 @@ const syncing = computed(() => (props.mode === 'hub' ? hubUi.syncingAll.value : 
       </UiWithCommand>
       <template v-else-if="mode === 'hub'">
         <span class="i-octicon-organization-16 text-lg color-active shrink-0" />
-        <span class="text-sm font-semibold">ghfs hub</span>
+        <span class="text-sm font-semibold hidden md:inline">ghfs hub</span>
       </template>
       <template v-else>
         <DisplayProjectIcon
@@ -126,92 +201,138 @@ const syncing = computed(() => (props.mode === 'hub' ? hubUi.syncingAll.value : 
           :project="{ id: activeId, repo: state.payload.value.repo.repo }"
           :size="20"
           fallback-class="color-base"
+          class="shrink-0"
         />
         <span v-else class="i-octicon-mark-github-16 text-lg color-base shrink-0" />
       </template>
       <HubProjectSwitcher v-if="isHubMode && activeId && mode === 'project'" :project-id="activeId" />
       <span
         v-else-if="mode === 'project'"
-        class="font-mono text-sm truncate max-w-60"
+        class="font-mono text-sm truncate min-w-0"
+        :title="repoName"
+        v-tooltip="repoName"
         data-testid="navbar-repo"
       >{{ repoName }}</span>
       <template v-if="mode === 'project' && projectPath">
-        <UiIconButton
-          icon="i-ph-folder-open-duotone"
-          tooltip="Open project folder"
-          aria-label="Open project folder"
-          data-testid="navbar-open-folder"
-          @click="openProjectFolder"
-        />
-        <UiIconButton
-          :icon="pathCopied ? 'i-ph-check-bold' : 'i-ph-copy-duotone'"
-          :tooltip="pathCopied ? 'Copied!' : 'Copy project path'"
-          aria-label="Copy project path"
-          data-testid="navbar-copy-path"
-          @click="copyProjectPath"
-        />
+        <div class="hidden md:flex items-center gap-2">
+          <UiIconButton
+            icon="i-ph-folder-open-duotone"
+            tooltip="Open project folder"
+            aria-label="Open project folder"
+            data-testid="navbar-open-folder"
+            @click="openProjectFolder"
+          />
+          <UiIconButton
+            :icon="pathCopied ? 'i-ph-check-bold' : 'i-ph-copy-duotone'"
+            :tooltip="pathCopied ? 'Copied!' : 'Copy project path'"
+            aria-label="Copy project path"
+            data-testid="navbar-copy-path"
+            @click="copyProjectPath"
+          />
+        </div>
+        <DropdownMenuRoot>
+          <DropdownMenuTrigger as-child>
+            <UiIconButton
+              icon="i-ph-dots-three-bold"
+              aria-label="Project actions"
+              v-tooltip="'Project actions'"
+              data-testid="navbar-project-menu-trigger"
+              class="md:hidden"
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuPortal>
+            <DropdownMenuContent
+              align="start"
+              :side-offset="6"
+              :collision-padding="8"
+              class="panel-floating z-dropdown min-w-52 rounded-lg p-1 shadow-lg outline-none"
+              data-testid="navbar-project-menu"
+            >
+              <DropdownMenuItem :class="menuItemClass" data-testid="navbar-menu-open-folder" @select="openProjectFolder">
+                <span class="i-ph-folder-open-duotone text-sm shrink-0" />
+                <span class="flex-1">Open project folder</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem :class="menuItemClass" data-testid="navbar-menu-copy-path" @select="copyProjectPath">
+                <span class="text-sm shrink-0" :class="pathCopied ? 'i-ph-check-bold' : 'i-ph-copy-duotone'" />
+                <span class="flex-1">{{ pathCopied ? 'Copied!' : 'Copy project path' }}</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenuPortal>
+        </DropdownMenuRoot>
       </template>
     </div>
 
     <template v-if="mode === 'hub'">
-      <div class="h-6 border-l border-base mx-1 flex-none" />
+      <div class="hub-left-divider h-6 border-l border-base mx-1 flex-none" />
       <nav class="flex items-center gap-1 flex-none" aria-label="Hub sections">
-        <UiWithCommand v-slot="{ execute, disabled }" command="hub.home">
+        <UiWithCommand v-slot="{ execute, disabled }" command="hub.home" :show-kbd="false">
           <button
             type="button"
             class="px-2.5 py-1.5 text-xs flex items-center gap-1.5 rounded transition outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
             :class="route.path === '/' ? 'color-active font-medium bg-active' : 'color-muted hover:color-base'"
+            aria-label="Projects"
+            v-tooltip="'Projects'"
             data-testid="navbar-hub-home-link"
             :disabled="disabled"
             @click="execute"
           >
             <span class="i-octicon-organization-16" />
-            <span>Projects</span>
+            <span class="hidden md:inline">Projects</span>
+            <UiKbd command="hub.home" aria-hidden="true" />
           </button>
         </UiWithCommand>
-        <UiWithCommand v-slot="{ execute, disabled }" command="hub.recent">
+        <UiWithCommand v-slot="{ execute, disabled }" command="hub.recent" :show-kbd="false">
           <button
             type="button"
             class="px-2.5 py-1.5 text-xs flex items-center gap-1.5 rounded transition outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
             :class="onRecentPage ? 'color-active font-medium bg-active' : 'color-muted hover:color-base'"
+            aria-label="Recent"
+            v-tooltip="'Recent'"
             data-testid="navbar-hub-recent-link"
             :disabled="disabled"
             @click="execute"
           >
             <span class="i-octicon-history-16" />
-            <span>Recent</span>
+            <span class="hidden md:inline">Recent</span>
+            <UiKbd command="hub.recent" aria-hidden="true" />
           </button>
         </UiWithCommand>
-        <UiWithCommand v-slot="{ execute, disabled }" command="hub.todo">
+        <UiWithCommand v-slot="{ execute, disabled }" command="hub.todo" :show-kbd="false">
           <button
             type="button"
             class="px-2.5 py-1.5 text-xs flex items-center gap-1.5 rounded transition outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
             :class="onTodoPage ? 'color-active font-medium bg-active' : 'color-muted hover:color-base'"
+            aria-label="Todo"
+            v-tooltip="'Todo'"
             data-testid="navbar-hub-todo-link"
             :disabled="disabled"
             @click="execute"
           >
             <span class="i-ph-bookmark-simple-duotone" />
-            <span>Todo</span>
+            <span class="hidden md:inline">Todo</span>
+            <UiKbd command="hub.todo" aria-hidden="true" />
           </button>
         </UiWithCommand>
-        <UiWithCommand v-if="cardsHasPile" v-slot="{ execute, disabled }" command="hub.cards">
+        <UiWithCommand v-if="cardsHasPile" v-slot="{ execute, disabled }" command="hub.cards" :show-kbd="false">
           <button
             type="button"
             class="px-2.5 py-1.5 text-xs flex items-center gap-1.5 rounded transition outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
             :class="onCardsPage ? 'color-active font-medium bg-active' : 'color-muted hover:color-base'"
+            aria-label="Cards"
+            v-tooltip="'Cards'"
             data-testid="navbar-hub-cards-link"
             :disabled="disabled"
             @click="execute"
           >
             <span class="i-ph-cards-three-duotone" />
-            <span>Cards</span>
+            <span class="hidden md:inline">Cards</span>
+            <UiKbd command="hub.cards" aria-hidden="true" />
           </button>
         </UiWithCommand>
       </nav>
     </template>
 
-    <div class="flex-auto" />
+    <div v-if="mode === 'hub'" class="flex-auto" />
 
     <span
       v-if="offline"
@@ -220,12 +341,12 @@ const syncing = computed(() => (props.mode === 'hub' ? hubUi.syncingAll.value : 
       data-testid="navbar-offline-indicator"
     >
       <span class="i-ph-cloud-slash-duotone text-sm" />
-      <span>Offline</span>
+      <span class="hidden sm:inline">Offline</span>
     </span>
 
-    <div class="h-6 border-l border-base mx-1 flex-none" />
+    <div class="h-6 border-l border-base mx-1 flex-none hidden sm:block" />
 
-    <UiWithCommand v-if="mode === 'project'" v-slot="{ execute, disabled }" command="action.sync" placement="badge">
+    <UiWithCommand v-if="mode === 'project' && !compactActions" v-slot="{ execute, disabled }" command="action.sync" placement="badge">
       <UiIconButton
         icon="i-octicon-sync-16"
         :tooltip="syncTooltip"
@@ -234,7 +355,7 @@ const syncing = computed(() => (props.mode === 'hub' ? hubUi.syncingAll.value : 
         @click="(e: MouseEvent) => onSyncClick(e, execute)"
       />
     </UiWithCommand>
-    <UiWithCommand v-else v-slot="{ execute }" command="hub.sync-all" placement="badge">
+    <UiWithCommand v-else-if="mode === 'hub' && !compactActions" v-slot="{ execute }" command="hub.sync-all" placement="badge">
       <UiIconButton
         icon="i-octicon-sync-16"
         :tooltip="syncTooltip"
@@ -256,18 +377,20 @@ const syncing = computed(() => (props.mode === 'hub' ? hubUi.syncingAll.value : 
       />
     </UiWithCommand>
 
-    <UiWithCommand v-if="mode === 'project' && hasAi" v-slot="{ execute, disabled }" command="ai.suggest-all-labels" placement="badge">
-      <UiIconButton
-        icon="i-ph-sparkle-duotone"
-        tooltip="Suggest labels for unlabeled items"
-        :disabled="disabled"
-        :spinning="suggestingLabels"
-        data-testid="navbar-suggest-labels"
-        @click="execute"
-      />
-    </UiWithCommand>
+    <span class="hidden md:inline-flex">
+      <UiWithCommand v-if="mode === 'project' && hasAi" v-slot="{ execute, disabled }" command="ai.suggest-all-labels" placement="badge">
+        <UiIconButton
+          icon="i-ph-sparkle-duotone"
+          tooltip="Suggest labels for unlabeled items"
+          :disabled="disabled"
+          :spinning="suggestingLabels"
+          data-testid="navbar-suggest-labels"
+          @click="execute"
+        />
+      </UiWithCommand>
+    </span>
 
-    <UiWithCommand v-if="mode === 'project'" v-slot="{ execute, disabled }" command="action.queue" placement="badge">
+    <UiWithCommand v-if="mode === 'project' && !compactActions" v-slot="{ execute, disabled }" command="action.queue" placement="badge">
       <UiIconButton
         icon="i-octicon-list-unordered-16"
         tooltip="Queue"
@@ -279,13 +402,13 @@ const syncing = computed(() => (props.mode === 'hub' ? hubUi.syncingAll.value : 
         <template #badge>
           <span
             v-if="queueBadge > 0"
-            class="absolute -top-1 -right-1 badge-color-green !px-1 !py-0 font-mono tabular-nums text-[10px] leading-none min-w-4 h-4 justify-center"
+            class="absolute -top-1 -right-1 badge-color-green !px-1 !py-0 font-mono tabular-nums text-[0.625rem] leading-none min-w-4 h-4 justify-center"
             data-testid="queue-badge"
           >{{ queueBadge }}</span>
         </template>
       </UiIconButton>
     </UiWithCommand>
-    <UiWithCommand v-else-if="mode === 'hub'" v-slot="{ execute, disabled }" command="action.queue" placement="badge">
+    <UiWithCommand v-else-if="mode === 'hub' && !compactActions" v-slot="{ execute, disabled }" command="action.queue" placement="badge">
       <UiIconButton
         icon="i-ph-list-checks-duotone"
         tooltip="Quick view queue"
@@ -297,30 +420,100 @@ const syncing = computed(() => (props.mode === 'hub' ? hubUi.syncingAll.value : 
         <template #badge>
           <span
             v-if="queueBadge > 0"
-            class="absolute -top-1 -right-1 badge-color-green !px-1 !py-0 font-mono tabular-nums text-[10px] leading-none min-w-4 h-4 justify-center"
+            class="absolute -top-1 -right-1 badge-color-green !px-1 !py-0 font-mono tabular-nums text-[0.625rem] leading-none min-w-4 h-4 justify-center"
           >{{ queueBadge }}</span>
         </template>
       </UiIconButton>
     </UiWithCommand>
 
-    <UiWithCommand v-slot="{ execute, disabled }" command="settings.open" placement="badge">
-      <UiIconButton
-        icon="i-ph-gear-six-duotone"
-        tooltip="Settings"
-        data-testid="navbar-settings"
-        :disabled="disabled"
-        @click="execute"
-      />
-    </UiWithCommand>
+    <span class="hidden md:inline-flex">
+      <UiWithCommand v-slot="{ execute, disabled }" command="settings.open" placement="badge">
+        <UiIconButton
+          icon="i-ph-gear-six-duotone"
+          tooltip="Settings"
+          data-testid="navbar-settings"
+          :disabled="disabled"
+          @click="execute"
+        />
+      </UiWithCommand>
+    </span>
 
-    <UiWithCommand v-slot="{ execute }" command="action.theme" placement="badge">
-      <UiIconButton
-        :icon="isDark ? 'i-ph-sun-duotone' : 'i-ph-moon-duotone'"
-        :tooltip="isDark ? 'Light mode' : 'Dark mode'"
-        @click="execute"
-      />
-    </UiWithCommand>
+    <span class="hidden md:inline-flex">
+      <UiWithCommand v-slot="{ execute }" command="action.theme" placement="badge">
+        <UiIconButton
+          :icon="isDark ? 'i-ph-sun-duotone' : 'i-ph-moon-duotone'"
+          :tooltip="isDark ? 'Light mode' : 'Dark mode'"
+          @click="execute"
+        />
+      </UiWithCommand>
+    </span>
+
+    <DropdownMenuRoot>
+      <DropdownMenuTrigger as-child>
+        <UiIconButton
+          icon="i-ph-sliders-horizontal-bold"
+          aria-label="More actions"
+          v-tooltip="'More actions'"
+          data-testid="navbar-more-actions"
+          class="md:hidden"
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuPortal>
+        <DropdownMenuContent
+          align="end"
+          :side-offset="6"
+          :collision-padding="8"
+          class="panel-floating z-dropdown min-w-52 rounded-lg p-1 shadow-lg outline-none"
+          data-testid="navbar-more-actions-menu"
+        >
+          <template v-if="compactActions">
+            <DropdownMenuItem
+              :class="menuItemClass"
+              :disabled="syncMenuDisabled"
+              data-testid="navbar-menu-sync"
+              @select="runSyncFromMenu"
+            >
+              <span class="i-octicon-sync-16 text-sm shrink-0" :class="syncing ? 'animate-spin' : ''" />
+              <span class="flex-1">{{ mode === 'hub' ? 'Sync all projects' : 'Sync from GitHub' }}</span>
+              <UiKbd :command="mode === 'hub' ? 'hub.sync-all' : 'action.sync'" />
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              :class="menuItemClass"
+              :disabled="!queueCommand.active.value"
+              data-testid="navbar-menu-queue"
+              @select="runQueueFromMenu"
+            >
+              <span class="text-sm shrink-0" :class="mode === 'hub' ? 'i-ph-list-checks-duotone' : 'i-octicon-list-unordered-16'" />
+              <span class="flex-1">{{ mode === 'hub' ? 'Quick view queue' : 'Queue' }}</span>
+              <span v-if="queueBadge > 0" class="tab-count">{{ queueBadge }}</span>
+              <UiKbd command="action.queue" />
+            </DropdownMenuItem>
+            <DropdownMenuSeparator class="my-1 h-px bg-base" />
+          </template>
+          <DropdownMenuItem
+            v-for="action in overflowActions"
+            :key="action.id"
+            :class="menuItemClass"
+            :disabled="action.disabled"
+            :data-testid="action.testid"
+            @select="action.run"
+          >
+            <span class="shrink-0 text-sm" :class="action.icon" />
+            <span class="flex-1">{{ action.label }}</span>
+            <UiKbd :command="action.id" />
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenuPortal>
+    </DropdownMenuRoot>
 
     <PanelForceSyncDialog v-if="mode === 'project'" v-model:open="forceSyncDialogOpen" />
   </header>
 </template>
+
+<style scoped>
+@media (max-width: 340px) {
+  .hub-left-divider {
+    display: none;
+  }
+}
+</style>

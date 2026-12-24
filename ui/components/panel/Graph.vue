@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { GraphEdge, GraphNode } from '#ghfs/graph-model'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from '#imports'
 import { useActiveProjectId, useAppState } from '../../composables/useAppState'
 import { useGraphView } from '../../composables/useGraphView'
@@ -31,6 +31,40 @@ watch(() => props.projectId, (id) => {
 }, { immediate: true })
 
 const canvas = ref<InstanceType<typeof GraphCanvas>>()
+const legendScrollRef = ref<HTMLElement | null>(null)
+const canScrollLegendLeft = ref(false)
+const canScrollLegendRight = ref(false)
+let legendResizeObserver: ResizeObserver | null = null
+
+function updateLegendScroll() {
+  const el = legendScrollRef.value
+  if (!el) {
+    canScrollLegendLeft.value = false
+    canScrollLegendRight.value = false
+    return
+  }
+  canScrollLegendLeft.value = el.scrollLeft > 1
+  canScrollLegendRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+}
+
+watch(legendScrollRef, (el) => {
+  legendResizeObserver?.disconnect()
+  legendResizeObserver = null
+  if (!el) {
+    updateLegendScroll()
+    return
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    legendResizeObserver = new ResizeObserver(updateLegendScroll)
+    legendResizeObserver.observe(el)
+  }
+  nextTick(updateLegendScroll)
+})
+
+onBeforeUnmount(() => {
+  legendResizeObserver?.disconnect()
+})
+
 const hasAi = computed(() => state.payload.value?.repo.hasAi ?? false)
 const itemCount = computed(() => graph.model.value?.nodes.filter(n => n.kind === 'item').length ?? 0)
 const linkCount = computed(() => graph.model.value?.edges.filter(e => e.kind !== 'label').length ?? 0)
@@ -72,59 +106,84 @@ function onSelectLabel(name: string) {
   <div class="h-full flex flex-col" data-testid="graph-page">
     <PanelAppBar mode="project" />
 
-    <div class="flex items-center gap-2 px-4 py-2 border-b border-base text-xs">
-      <span class="color-muted tabular-nums">{{ itemCount }} items · {{ linkCount }} links</span>
-      <div class="flex items-center gap-3 ml-3">
-        <span
-          v-for="entry in LEGEND"
-          :key="entry.kind"
-          class="inline-flex items-center gap-1.5 color-muted"
+    <div class="graph-toolbar flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2 border-b border-base text-xs">
+      <span class="color-muted tabular-nums whitespace-nowrap shrink-0">{{ itemCount }} items · {{ linkCount }} links</span>
+      <div class="relative min-w-0 flex-1">
+        <div
+          ref="legendScrollRef"
+          class="graph-legend overflow-x-auto overflow-y-hidden"
+          @scroll="updateLegendScroll"
         >
-          <span class="inline-block w-4" :class="entry.class" />
-          {{ EDGE_LABELS[entry.kind] }}
-        </span>
+          <div class="flex w-max items-center gap-3">
+            <span
+              v-for="entry in LEGEND"
+              :key="entry.kind"
+              class="inline-flex items-center gap-1.5 color-muted whitespace-nowrap shrink-0"
+            >
+              <span class="inline-block w-4 shrink-0" :class="entry.class" />
+              {{ EDGE_LABELS[entry.kind] }}
+            </span>
+          </div>
+        </div>
+        <div
+          v-if="canScrollLegendLeft"
+          class="graph-legend-fade-left pointer-events-none absolute inset-y-0 left-0 w-4 bg-base"
+          aria-hidden="true"
+        />
+        <div
+          v-if="canScrollLegendRight"
+          class="graph-legend-fade-right pointer-events-none absolute inset-y-0 right-0 w-4 bg-base"
+          aria-hidden="true"
+        />
       </div>
-      <div class="flex-auto" />
-      <button
-        type="button"
-        class="btn-action text-xs"
-        :class="graph.includeClosed.value ? 'btn-action-active' : ''"
-        data-testid="graph-include-closed"
-        @click="graph.includeClosed.value = !graph.includeClosed.value"
-      >
-        <span class="i-octicon-issue-closed-16" />
-        Show closed
-      </button>
-      <UiWithCommand v-slot="{ execute, disabled }" command="graph.manage-labels">
+      <div class="flex items-center gap-2 shrink-0">
         <button
           type="button"
-          class="btn-action text-xs"
-          :disabled="disabled"
-          data-testid="graph-manage-labels"
-          @click="execute"
+          class="btn-action text-xs shrink-0 whitespace-nowrap"
+          :class="graph.includeClosed.value ? 'btn-action-active' : ''"
+          aria-label="Show closed"
+          v-tooltip="'Show closed'"
+          data-testid="graph-include-closed"
+          @click="graph.includeClosed.value = !graph.includeClosed.value"
         >
-          <span class="i-octicon-tag-16" />
-          Labels
+          <span class="i-octicon-issue-closed-16" />
+          <span class="graph-action-label">Show closed</span>
         </button>
-      </UiWithCommand>
-      <UiWithCommand v-if="hasAi" v-slot="{ execute, disabled }" command="graph.find-duplicates">
-        <button
-          type="button"
-          class="btn-action text-xs"
-          :disabled="disabled"
-          data-testid="graph-find-duplicates"
-          @click="execute"
-        >
-          <span :class="graph.findingDuplicates.value ? 'i-ph-circle-notch-duotone animate-spin' : 'i-ph-sparkle-duotone'" />
-          {{ graph.findingDuplicates.value ? 'Checking pairs…' : 'Find duplicates' }}
-        </button>
-      </UiWithCommand>
-      <UiIconButton
-        icon="i-ph-crosshair-duotone"
-        size="sm"
-        tooltip="Reset view"
-        @click="canvas?.resetView()"
-      />
+        <UiWithCommand v-slot="{ execute, disabled }" command="graph.manage-labels">
+          <button
+            type="button"
+            class="btn-action text-xs shrink-0 whitespace-nowrap"
+            :disabled="disabled"
+            aria-label="Labels"
+            v-tooltip="'Labels'"
+            data-testid="graph-manage-labels"
+            @click="execute"
+          >
+            <span class="i-octicon-tag-16" />
+            <span class="graph-action-label">Labels</span>
+          </button>
+        </UiWithCommand>
+        <UiWithCommand v-if="hasAi" v-slot="{ execute, disabled }" command="graph.find-duplicates">
+          <button
+            type="button"
+            class="btn-action text-xs shrink-0 whitespace-nowrap"
+            :disabled="disabled"
+            :aria-label="graph.findingDuplicates.value ? 'Checking pairs…' : 'Find duplicates'"
+            v-tooltip="graph.findingDuplicates.value ? 'Checking pairs…' : 'Find duplicates'"
+            data-testid="graph-find-duplicates"
+            @click="execute"
+          >
+            <span :class="graph.findingDuplicates.value ? 'i-ph-circle-notch-duotone animate-spin' : 'i-ph-sparkle-duotone'" />
+            <span class="graph-action-label">{{ graph.findingDuplicates.value ? 'Checking pairs…' : 'Find duplicates' }}</span>
+          </button>
+        </UiWithCommand>
+        <UiIconButton
+          icon="i-ph-crosshair-duotone"
+          size="sm"
+          tooltip="Reset view"
+          @click="canvas?.resetView()"
+        />
+      </div>
     </div>
 
     <div class="relative flex-1 min-h-0">
@@ -183,3 +242,34 @@ function onSelectLabel(name: string) {
     />
   </div>
 </template>
+
+<style scoped>
+.graph-toolbar {
+  container-type: inline-size;
+  container-name: graph-toolbar;
+}
+
+.graph-legend {
+  scrollbar-width: none;
+}
+
+.graph-legend::-webkit-scrollbar {
+  display: none;
+}
+
+.graph-legend-fade-left {
+  -webkit-mask-image: linear-gradient(to right, #000, transparent);
+  mask-image: linear-gradient(to right, #000, transparent);
+}
+
+.graph-legend-fade-right {
+  -webkit-mask-image: linear-gradient(to left, #000, transparent);
+  mask-image: linear-gradient(to left, #000, transparent);
+}
+
+@container graph-toolbar (max-width: 760px) {
+  .graph-action-label {
+    display: none;
+  }
+}
+</style>

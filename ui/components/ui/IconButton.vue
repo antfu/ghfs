@@ -31,7 +31,7 @@ const sizeClass = computed(() => {
 })
 
 const baseClass = computed(() =>
-  `${sizeClass.value} rounded-full transition flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40 disabled:pointer-events-none disabled:op30`,
+  `${sizeClass.value} rounded-full transition flex items-center justify-center shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40 disabled:pointer-events-none disabled:op30`,
 )
 
 const stateClass = computed(() =>

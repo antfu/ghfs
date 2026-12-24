@@ -48,7 +48,7 @@ function onExclude() {
         :collision-padding="8"
         data-testid="hub-project-menu"
       >
-        <div class="px-2.5 py-1 text-[11px] color-muted font-mono truncate" :title="project.repo">
+        <div class="px-2.5 py-1 text-[0.6875rem] color-muted font-mono truncate" :title="project.repo">
           {{ project.repo }}
         </div>
         <ContextMenuSeparator class="my-1 h-px bg-base" />

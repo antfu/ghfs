@@ -310,7 +310,7 @@ function formatCount(n: number): string {
               >
                 <span
                   :class="currentItem.kind === 'pull' ? 'i-octicon-git-pull-request-16' : 'i-octicon-issue-opened-16'"
-                  class="color-faint flex-none text-[12px]"
+                  class="color-faint flex-none text-[0.75rem]"
                 />
                 <span class="font-mono tabular-nums">#{{ currentItem.number }}</span>
                 <span class="color-faint">·</span>

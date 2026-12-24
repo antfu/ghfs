@@ -14,8 +14,11 @@ const props = withDefaults(defineProps<{
    *   for icon buttons that want the hint to overlay the trigger.
    */
   placement?: 'inline' | 'badge'
+  /** Render the shortcut hint automatically. Set false when the trigger renders its own `<UiKbd>` inside. */
+  showKbd?: boolean
 }>(), {
   placement: 'inline',
+  showKbd: true,
 })
 
 defineSlots<{
@@ -44,6 +47,7 @@ function execute() {
   >
     <slot :execute="execute" :disabled="disabled" />
     <UiKbd
+      v-if="showKbd"
       :command="command"
       :tone="tone"
       class="absolute -bottom-1 -right-1 pointer-events-none"
@@ -55,6 +59,6 @@ function execute() {
     v-bind="$attrs"
   >
     <slot :execute="execute" :disabled="disabled" />
-    <UiKbd :command="command" :tone="tone" />
+    <UiKbd v-if="showKbd" :command="command" :tone="tone" />
   </span>
 </template>

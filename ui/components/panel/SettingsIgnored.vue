@@ -58,7 +58,7 @@ function unignore(n: number) {
             : 'i-octicon-issue-opened-16 color-muted'"
         />
         <span class="font-mono text-xs color-muted tabular-nums">#{{ row.number }}</span>
-        <span class="flex-1 text-sm truncate">{{ row.title }}</span>
+        <span class="flex-1 min-w-0 text-sm truncate">{{ row.title }}</span>
         <button
           type="button"
           class="btn-action-sm shrink-0"

@@ -41,6 +41,12 @@ watch(open, (next) => {
 
 const sourceItems = computed(() => cards.pendingSourceItems.value ?? [])
 const source = computed(() => cards.pendingSource.value)
+const sourceSublabel = computed(() => {
+  const label = source.value.label
+  if (source.value.project && label === source.value.project.repo)
+    return ''
+  return label
+})
 const userLogin = computed(() => currentUser.value?.login ?? null)
 
 const candidates = computed(() =>
@@ -80,17 +86,19 @@ function onCancel() {
   >
     <div class="px-5 py-4 flex flex-col gap-4">
       <!-- Source info -->
-      <div class="flex items-center gap-2 text-sm" data-testid="cards-start-source">
-        <DisplayProjectIcon
-          v-if="source.project"
-          :project="source.project"
-          :size="18"
-        />
-        <span v-else class="i-ph-stack-duotone color-active" />
-        <span class="font-medium">{{ source.project ? source.project.repo : source.label }}</span>
-        <span v-if="source.project" class="color-muted">· {{ source.label }}</span>
-        <span class="flex-1" />
-        <span class="text-xs color-muted font-mono tabular-nums">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="cards-start-source">
+        <div class="flex items-center gap-2 min-w-0">
+          <DisplayProjectIcon
+            v-if="source.project"
+            :project="source.project"
+            :size="18"
+            class="shrink-0"
+          />
+          <span v-else class="i-ph-stack-duotone color-active shrink-0" />
+          <span class="font-medium truncate">{{ source.project ? source.project.repo : source.label }}</span>
+          <span v-if="sourceSublabel" class="color-muted truncate">· {{ sourceSublabel }}</span>
+        </div>
+        <span class="text-xs color-muted font-mono tabular-nums whitespace-nowrap ml-auto">
           {{ counts.total }} open ({{ counts.issues }} issue{{ counts.issues === 1 ? '' : 's' }}, {{ counts.pulls }} PR{{ counts.pulls === 1 ? '' : 's' }})
         </span>
       </div>
@@ -148,7 +156,7 @@ function onCancel() {
             @click="localOptions.pick = p.value"
           >
             <span>{{ p.label }}</span>
-            <span class="text-[10px] color-faint">{{ p.hint }}</span>
+            <span class="text-[0.625rem] color-faint">{{ p.hint }}</span>
           </button>
         </div>
       </div>

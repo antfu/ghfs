@@ -98,13 +98,18 @@ const bodySnippetHtml = computed(() => {
     type="button"
     class="group w-full text-left flex flex-col gap-1 px-3 py-2 text-sm transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500/40 overflow-hidden"
     :class="props.selected
-      ? 'bg-primary-500/8 dark:bg-primary-400/8 border-l-2 border-l-primary-500 dark:border-l-primary-400 pl-[10px]'
+      ? 'bg-primary-500/8 dark:bg-primary-400/8'
       : 'hover:bg-active'"
     :data-unseen="hasUnseenActivity || undefined"
     data-testid="item-row"
     :data-item-number="item.number"
     @click="emit('select', item)"
   >
+    <span
+      v-if="props.selected"
+      class="absolute inset-y-0 left-0 z-10 w-0.5 bg-primary-500 dark:bg-primary-400 pointer-events-none"
+      aria-hidden="true"
+    />
     <div
       v-if="item.activityBuckets && item.activityBuckets.length"
       class="absolute inset-0 op-25 dark:op-20 pointer-events-none color-active"
@@ -175,9 +180,9 @@ const bodySnippetHtml = computed(() => {
           </UiBadge>
         </div>
 
-        <div v-if="labels.length" class="flex items-center gap-1 flex-wrap mt-0.5">
+        <div v-if="labels.length" class="flex items-center gap-1 flex-wrap mt-0.5 min-w-0">
           <DisplayLabel v-for="label in labels.slice(0, 5)" :key="label" :name="label" :project-id="item.projectId" />
-          <span v-if="labels.length > 5" class="text-[10px] color-faint">+{{ labels.length - 5 }}</span>
+          <span v-if="labels.length > 5" class="text-[0.625rem] color-faint">+{{ labels.length - 5 }}</span>
         </div>
 
         <div v-if="bodySnippetHtml" class="text-xs color-muted mt-1 leading-relaxed" v-html="bodySnippetHtml" />

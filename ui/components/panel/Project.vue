@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useElementSize, useWindowSize } from '@vueuse/core'
 import { Pane, Splitpanes } from 'splitpanes'
 import 'splitpanes/dist/splitpanes.css'
 import type { ProjectSummary } from '#ghfs/rpc-types'
@@ -49,9 +50,29 @@ const emit = defineEmits<{
   'update:search': [value: string]
 }>()
 
+const MIN_LIST_PANE_REM = 12.5
+
 const ui = useUiState()
 const activeProjectId = useActiveProjectId()
 const listPaneSize = computed(() => ui.uiState.listPaneSize ?? 30)
+const splitRef = ref<HTMLElement | null>(null)
+const { width: splitWidth } = useElementSize(splitRef)
+const { width: viewportWidth } = useWindowSize()
+
+const rootFontSize = computed(() => {
+  void viewportWidth.value
+  if (typeof document === 'undefined')
+    return 16
+  return Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+})
+
+const minListPaneSize = computed(() => {
+  if (!splitWidth.value)
+    return 20
+  const minWidth = MIN_LIST_PANE_REM * rootFontSize.value
+  return Math.min(60, (minWidth / splitWidth.value) * 100)
+})
+const effectiveListPaneSize = computed(() => Math.max(listPaneSize.value, minListPaneSize.value))
 
 function onResize(panes: Array<{ size: number }>) {
   const first = panes[0]?.size
@@ -74,10 +95,10 @@ const showError = computed(() => Boolean(props.loadError) && !props.hasPayload)
       <div class="h-full bg-primary-500/60 animate-pulse" style="width: 100%;" />
     </div>
 
-    <main class="flex-1 min-h-0">
+    <main ref="splitRef" class="flex-1 min-h-0">
       <Splitpanes class="h-full w-full ghfs-splitpanes" :dbl-click-splitter="false" @resize="onResize">
-        <Pane :size="listPaneSize" min-size="20" max-size="60" class="bg-base">
-          <div class="h-full flex flex-col" data-testid="item-list">
+        <Pane :size="effectiveListPaneSize" :min-size="minListPaneSize" max-size="60" class="bg-base">
+          <div class="item-list-pane h-full flex flex-col" data-testid="item-list">
             <ItemListHeader
               v-if="headerVariant !== 'none'"
               :variant="headerVariant"
@@ -116,7 +137,7 @@ const showError = computed(() => Boolean(props.loadError) && !props.hasPayload)
           </div>
         </Pane>
 
-        <Pane :size="100 - listPaneSize" class="bg-base">
+        <Pane :size="100 - effectiveListPaneSize" class="bg-base">
           <div class="h-full" data-testid="detail-panel">
             <PanelDetail :key="activeProjectId ?? '__none__'" :show-repo="showRepoName" :closed-notice="closedNotice" />
           </div>
@@ -128,3 +149,10 @@ const showError = computed(() => Boolean(props.loadError) && !props.hasPayload)
     <UiProgressToast :key="activeProjectId ?? '__none__'" />
   </div>
 </template>
+
+<style scoped>
+.item-list-pane {
+  container-type: inline-size;
+  container-name: item-list;
+}
+</style>

@@ -26,7 +26,7 @@ function percent(value: number): string {
       />
       <span
         v-if="origin?.confidence[name] != null"
-        class="text-[10px] color-faint tabular-nums"
+        class="text-[0.625rem] color-faint tabular-nums"
         :title="`Model probability for ${name}`"
         data-testid="queue-op-label-confidence"
       >{{ percent(origin.confidence[name]!) }}</span>

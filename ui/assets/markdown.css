@@ -16,7 +16,7 @@
 
   color: var(--md-fg);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "DM Sans", "Noto Sans", sans-serif;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.6;
   word-wrap: break-word;
 }
@@ -226,7 +226,7 @@
   display: inline-block;
   padding: 3px 5px;
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, Liberation Mono, monospace;
-  font-size: 11px;
+  font-size: 0.6875rem;
   line-height: 10px;
   color: var(--md-fg);
   vertical-align: middle;

@@ -206,7 +206,7 @@ function describeKey(hint: string | null, fromEnv: boolean, envName: string): st
           data-testid="settings-ai-agent-model-input"
         >
       </label>
-      <p class="text-[11px] color-faint">Gateway model ids. Leave empty for the defaults.</p>
+      <p class="text-[0.6875rem] color-faint">Gateway model ids. Leave empty for the defaults.</p>
     </section>
 
     <div class="flex items-center gap-2">
