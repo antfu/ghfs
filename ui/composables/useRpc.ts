@@ -282,10 +282,15 @@ function createClientHandlers(): GhfsClientFunctions {
       const prev = state.progress.value
       const applied = event.result?.applied ?? prev?.processed ?? 0
       const planned = event.result?.planned ?? prev?.total ?? 0
+      const notes = [
+        event.result?.needsConfirmation ? `${event.result.needsConfirmation} need confirmation` : '',
+        event.result?.needsReview ? `${event.result.needsReview} need review` : '',
+        event.result?.remoteAppliedLocalPending ? `${event.result.remoteAppliedLocalPending} pending local writeback` : '',
+      ].filter(Boolean)
       state.setProgress({
         kind: 'execute',
         phase: 'success',
-        message: `Applied ${applied} of ${planned}`,
+        message: `Applied ${applied} of ${planned}${notes.length ? ` (${notes.join(', ')})` : ''}`,
         processed: applied,
         total: planned,
         percent: 1,

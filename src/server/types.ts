@@ -6,6 +6,7 @@ import type { ExecutionResult } from '../types/execution'
 import type { SyncState } from '../types/sync-state'
 import type { UiState } from './ui-state'
 
+export type { MirrorExtractionCandidate } from '../core/mirror-extractions'
 export type { SeenEntry, UiState, UserOverride } from './ui-state'
 
 export interface CurrentUser {
@@ -138,6 +139,7 @@ export interface ServerFunctions {
   updateQueueOp: (id: string, op: PendingOp) => Promise<QueueState>
   removeQueueOp: (id: string) => Promise<QueueState>
   clearQueue: () => Promise<QueueState>
+  confirmMirrorExtraction: (candidate: MirrorExtractionCandidate) => Promise<QueueState>
   checkRemote: () => Promise<RemoteStatus>
   openInEditor: (filePath: string) => Promise<void>
   saveUiState: (state: UiState) => Promise<void>

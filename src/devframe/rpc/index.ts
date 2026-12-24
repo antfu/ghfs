@@ -3,6 +3,7 @@ import { addQueueOp } from './add-queue-op'
 import { capabilities } from './capabilities'
 import { checkRemote } from './check-remote'
 import { clearQueue } from './clear-queue'
+import { confirmMirrorExtraction } from './confirm-mirror-extraction'
 import { credentials, setCredentials } from './credentials'
 import { executeQueue } from './execute-queue'
 import { findDuplicates } from './find-duplicates'
@@ -58,6 +59,7 @@ export const rpcFunctions = [
   updateQueueOp,
   removeQueueOp,
   clearQueue,
+  confirmMirrorExtraction,
   suggestLabels,
   findDuplicates,
   checkRemote,

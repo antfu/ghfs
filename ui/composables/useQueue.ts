@@ -1,5 +1,5 @@
 import { computed } from 'vue'
-import type { QueueEntry } from '#ghfs/server-types'
+import type { QueueEntry, QueueState } from '#ghfs/server-types'
 import { useAppState } from './useAppState'
 
 export function useQueue() {
@@ -7,7 +7,9 @@ export function useQueue() {
 
   const entries = computed<QueueEntry[]>(() => state.payload.value?.queue.entries ?? [])
 
+  const extractions = computed<NonNullable<QueueState['extractions']>>(() => state.payload.value?.queue.extractions ?? [])
+
   const upCount = computed<number>(() => entries.value.length)
 
-  return { entries, upCount }
+  return { entries, extractions, upCount }
 }

@@ -411,7 +411,8 @@ export function useCardsMode() {
       return false
     const ops = (state.payload.value?.queue.entries ?? []) as QueueEntry[]
     return !ops.some((e: QueueEntry) =>
-      e.op.number === card.number
+      'number' in e.op
+      && e.op.number === card.number
       && (e.op.action === 'close' || e.op.action === 'close-with-comment'),
     )
   })
@@ -443,7 +444,7 @@ export function useCardsMode() {
     const state = useAppState(card.projectId)
     const ops = (state.payload.value?.queue.entries ?? []) as QueueEntry[]
     for (const e of ops) {
-      if (e.op.number !== card.number)
+      if (!('number' in e.op) || e.op.number !== card.number)
         continue
       if (e.op.action === 'add-comment' || e.op.action === 'close-with-comment')
         return e
