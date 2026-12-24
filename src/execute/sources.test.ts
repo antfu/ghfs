@@ -123,7 +123,7 @@ describe('loadExecuteSources', () => {
     expect(rewritten).not.toContain('action: add-labels')
   })
 
-  it('loads per-item actions from markdown frontmatter differences', async () => {
+  it('loads mirror actions from markdown frontmatter differences', async () => {
     const dir = await createTempDir()
     await writeFile(join(dir, 'execute.yml'), '[]\n', 'utf8')
     await writeFile(join(dir, 'execute.md'), '', 'utf8')

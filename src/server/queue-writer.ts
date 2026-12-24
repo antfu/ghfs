@@ -30,30 +30,36 @@ export async function removeQueueOp(options: BuildQueueStateOptions, id: string)
   if (!entry)
     throw diagnostics.GHFS0202({ id })
 
-  if (entry.source === 'per-item') {
+  if (entry.source === 'mirror') {
     throw diagnostics.GHFS0203({
       target: entry.filePath ?? 'the markdown file',
     })
   }
 
-  if (entry.source === 'execute.yml') {
+  const ymlLocations = entry.locations.filter(loc => loc.source === 'execute.yml')
+  if (ymlLocations.length) {
     const current = await readAndValidateExecuteFileWithSource(options.executeFilePath)
-    const next = current.ops.filter((_, index) => index !== entry.index)
+    const remove = new Set(ymlLocations.map(loc => loc.index))
+    const next = current.ops.filter((_, index) => !remove.has(index))
     await writeExecuteFile(options.executeFilePath, next)
-    return buildQueueState(options)
   }
 
-  const mdPath = join(options.storageDirAbsolute, EXECUTE_MD_FILE_NAME)
-  if (!await pathExists(mdPath))
-    throw diagnostics.GHFS0204()
+  const mdLocations = entry.locations.filter(loc => loc.source === 'execute.md')
+  if (mdLocations.length) {
+    const mdPath = join(options.storageDirAbsolute, EXECUTE_MD_FILE_NAME)
+    if (!await pathExists(mdPath))
+      throw diagnostics.GHFS0204()
 
-  const parsed = await readExecuteMdFile(mdPath)
-  const remaining = new Set<number>()
-  for (let i = 0; i < parsed.ops.length; i += 1) {
-    if (i !== entry.index)
-      remaining.add(i)
+    const parsed = await readExecuteMdFile(mdPath)
+    const remove = new Set(mdLocations.map(loc => loc.index))
+    const remaining = new Set<number>()
+    for (let i = 0; i < parsed.ops.length; i += 1) {
+      if (!remove.has(i))
+        remaining.add(i)
+    }
+    await writeFile(mdPath, stringifyExecuteMd(parsed, remaining), 'utf-8')
   }
-  await writeFile(mdPath, stringifyExecuteMd(parsed, remaining), 'utf-8')
+
   return buildQueueState(options)
 }
 

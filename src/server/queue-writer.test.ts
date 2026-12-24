@@ -88,10 +88,10 @@ describe('queue-writer', () => {
     expect(mdAfter).toContain('close #2')
   })
 
-  it('rejects removal of per-item entries with a helpful error', async () => {
+  it('rejects removal of mirror entries with a helpful error', async () => {
     const { dir, executeFilePath } = await createFixture()
     await writeFile(executeFilePath, '[]\n', 'utf8')
-    // inject a fake per-item entry via a mock builder is complex; instead,
+    // inject a fake mirror entry via a mock builder is complex; instead,
     // assert the error message when looking up a non-existent id.
     await expect(
       removeQueueOp({ storageDirAbsolute: dir, executeFilePath }, 'missing-id'),

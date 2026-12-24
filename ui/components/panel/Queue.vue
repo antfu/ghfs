@@ -266,7 +266,7 @@ async function confirmExecute() {
     <div class="px-5 py-4">
       <p class="text-sm color-muted">
         This removes all operations in <span class="font-mono">.ghfs/execute.yml</span>.
-        <span class="font-mono">execute.md</span> and per-item edits are not affected.
+        <span class="font-mono">execute.md</span> and mirror edits are not affected.
       </p>
     </div>
     <template #footer>

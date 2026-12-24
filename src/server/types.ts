@@ -1,3 +1,4 @@
+import type { OperationLocation } from '../core/operations'
 import type { PendingOp } from '../execute/types'
 import type { SyncProgressSnapshot, SyncStage, SyncSummary } from '../sync/contracts'
 import type { ExecutionResult } from '../types/execution'
@@ -12,16 +13,18 @@ export interface CurrentUser {
   avatarUrl: string
 }
 
-export type QueueSource = 'execute.yml' | 'execute.md' | 'per-item'
+export type QueueSource = 'execute.yml' | 'execute.md' | 'mirror'
 
 export interface QueueEntry {
   /** Stable id derived from source+index+action+number; survives refreshes. */
   id: string
   source: QueueSource
-  /** Index within its source list (ymlOps concat execute.md ops concat per-item ops). */
+  /** Index within its primary source list. */
   index: number
   op: PendingOp
-  /** Relative file path under the storage directory, for per-item entries. */
+  /** Every source location merged into this operation. */
+  locations: OperationLocation[]
+  /** Relative file path under the storage directory, for mirror entries. */
   filePath?: string
   /** Title of the target issue/PR, looked up from syncState. Absent if the item isn't synced. */
   title?: string

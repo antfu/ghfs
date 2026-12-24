@@ -38,14 +38,14 @@ const accent = computed(() => (ACTIONS_COLOR_HEX as Record<string, string>)[op.v
 const SOURCE_ICON: Record<QueueEntry['source'], string> = {
   'execute.yml': 'i-octicon-file-code-16',
   'execute.md': 'i-octicon-markdown-16',
-  'per-item': 'i-octicon-file-16',
+  'mirror': 'i-octicon-file-16',
 }
 
 const sourcePath = computed<string>(() => {
   switch (props.entry.source) {
     case 'execute.yml': return EXECUTE_FILE_NAME
     case 'execute.md': return EXECUTE_MD_FILE_NAME
-    case 'per-item': return props.entry.filePath ?? ''
+    case 'mirror': return props.entry.filePath ?? ''
   }
 })
 

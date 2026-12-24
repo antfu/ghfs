@@ -7,14 +7,21 @@ import { loadSyncState } from '../../sync/state'
 import { formatIssueNumber } from '../../utils/format'
 import { pathExists } from '../../utils/fs'
 
-export interface PerItemSourceResult {
+export interface MirrorSourceEntry {
+  op: PendingOp
+  filePath: string
+}
+
+export interface MirrorSourceResult {
   ops: PendingOp[]
+  entries: MirrorSourceEntry[]
   warnings: string[]
 }
 
-export async function loadPerItemSource(storageDir: string): Promise<PerItemSourceResult> {
+export async function loadMirrorSource(storageDir: string): Promise<MirrorSourceResult> {
   const syncState = await loadSyncState(storageDir)
   const ops: PendingOp[] = []
+  const entries: MirrorSourceEntry[] = []
   const warnings: string[] = []
   const repo = syncState.repo
 
@@ -38,7 +45,7 @@ export async function loadPerItemSource(storageDir: string): Promise<PerItemSour
     }
 
     const trackedItem = tracked.data.item
-    const itemOps = computePerItemOps({
+    const itemOps = computeMirrorOps({
       number: tracked.number,
       current: {
         title: trackedItem.title,
@@ -51,12 +58,14 @@ export async function loadPerItemSource(storageDir: string): Promise<PerItemSour
       updatedAt: trackedItem.updatedAt,
     })
     ops.push(...itemOps)
+    for (const op of itemOps)
+      entries.push({ op, filePath: tracked.filePath })
   }
 
-  return { ops, warnings }
+  return { ops, entries, warnings }
 }
 
-interface PerItemFields {
+interface MirrorFields {
   title: string
   state: 'open' | 'closed'
   labels: string[]
@@ -64,14 +73,14 @@ interface PerItemFields {
   milestone: string | null
 }
 
-interface PerItemCompareInput {
+interface MirrorCompareInput {
   number: number
-  current: PerItemFields
-  desired: PerItemFields
+  current: MirrorFields
+  desired: MirrorFields
   updatedAt: string
 }
 
-function computePerItemOps(input: PerItemCompareInput): PendingOp[] {
+function computeMirrorOps(input: MirrorCompareInput): PendingOp[] {
   const ops: PendingOp[] = []
   const ifUnchangedSince = input.updatedAt
 
@@ -162,7 +171,7 @@ function computePerItemOps(input: PerItemCompareInput): PendingOp[] {
   return ops
 }
 
-function parseFrontmatter(raw: string): PerItemFields | undefined {
+function parseFrontmatter(raw: string): MirrorFields | undefined {
   const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
   if (!match)
     return undefined

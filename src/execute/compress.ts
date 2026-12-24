@@ -377,7 +377,7 @@ function emit(number: number, state: ItemState): PendingOp[] {
 }
 
 /**
- * Compress a list of pending ops by merging/cancelling redundant ones per-item.
+ * Compress a list of pending ops by merging/cancelling redundant ones per item.
  *
  * - `close` + `reopen` cancel each other.
  * - `close-with-comment("a")` + `close-with-comment("b")` keeps "b" bundled and demotes "a" to a standalone add-comment.

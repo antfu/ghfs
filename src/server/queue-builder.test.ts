@@ -45,7 +45,7 @@ describe('buildQueueState', () => {
     expect(queue.entries[1].op).toMatchObject({ action: 'close', number: 2 })
   })
 
-  it('derives per-item entries from markdown frontmatter diffs', async () => {
+  it('derives mirror entries from markdown frontmatter diffs', async () => {
     const dir = await createTempDir()
     await mkdir(join(dir, 'issues'), { recursive: true })
     const filePath = 'issues/00005-sample.md'
@@ -110,11 +110,11 @@ describe('buildQueueState', () => {
     })
 
     expect(queue.entries.length).toBeGreaterThanOrEqual(1)
-    const perItem = queue.entries.find(e => e.source === 'per-item')
-    expect(perItem).toBeDefined()
-    expect(perItem?.op).toMatchObject({ action: 'close', number: 5 })
-    expect(perItem?.filePath).toBe(filePath)
-    expect(perItem?.title).toBe('Sample')
+    const mirrorEntry = queue.entries.find(e => e.source === 'mirror')
+    expect(mirrorEntry).toBeDefined()
+    expect(mirrorEntry?.op).toMatchObject({ action: 'close', number: 5 })
+    expect(mirrorEntry?.filePath).toBe(filePath)
+    expect(mirrorEntry?.title).toBe('Sample')
   })
 
   it('populates entry.title from syncState for yml entries', async () => {
