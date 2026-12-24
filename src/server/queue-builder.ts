@@ -4,7 +4,7 @@ import type { QueueEntry, QueueState } from './types'
 import { hash } from 'ohash'
 import { join } from 'pathe'
 import { EXECUTE_MD_FILE_NAME } from '../constants'
-import { mergeSourcedOperations } from '../core/operations'
+import { findSourceConflicts, mergeSourcedOperations } from '../core/operations'
 import { readExecuteMdFile } from '../execute/sources/execute-md'
 import { loadMirrorSource } from '../execute/sources/mirror'
 import { isRepoLabelOp } from '../execute/types'
@@ -36,7 +36,9 @@ export async function buildQueueState(options: BuildQueueStateOptions): Promise<
     })),
   ]
 
-  const entries: QueueEntry[] = mergeSourcedOperations(located).map((item) => {
+  const merged = mergeSourcedOperations(located)
+  const conflicts = findSourceConflicts(merged)
+  const entries: QueueEntry[] = merged.map((item) => {
     const filePath = item.primary.source === 'mirror'
       ? item.primary.filePath ?? fallbackMirrorFilePath(item.op, syncState)
       : undefined
@@ -46,7 +48,7 @@ export async function buildQueueState(options: BuildQueueStateOptions): Promise<
   return {
     entries,
     extractions: mirror.extractions,
-    warnings: [...yml.warnings, ...md.warnings, ...mirror.warnings],
+    warnings: [...yml.warnings, ...md.warnings, ...mirror.warnings, ...new Set(conflicts.values())],
     upCount: entries.length,
   }
 }

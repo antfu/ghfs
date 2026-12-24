@@ -173,4 +173,73 @@ describe('mirror sections and extraction', () => {
     })
     expect(recheck.candidates).toEqual([])
   })
+  it('preserves unconfirmed edits when confirming one extraction', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ghfs-mirror-extract-partial-'))
+    tempDirs.push(dir)
+    const storageDir = join(dir, '.ghfs')
+    const issuesDir = join(storageDir, 'issues')
+    await mkdir(issuesDir, { recursive: true })
+    const canonical = renderSample()
+    const baseline = createMirrorBaseline(canonical)
+    const filePath = 'issues/00001-sample.md'
+    const edited = canonical
+      .replace('Original body', 'Edited body')
+      .replace('<!-- ghfs:comments:end -->', 'Keep this new comment\n\n<!-- ghfs:comments:end -->')
+    await writeFile(join(storageDir, filePath), edited, 'utf8')
+    await saveSyncState(storageDir, {
+      version: 2,
+      items: {
+        1: {
+          number: 1,
+          kind: 'issue',
+          state: 'open',
+          lastUpdatedAt: '2026-01-02T00:00:00.000Z',
+          lastSyncedAt: '2026-01-03T00:00:00.000Z',
+          filePath,
+          mirrorBaseline: baseline,
+          data: {
+            item: {
+              number: 1,
+              kind: 'issue',
+              state: 'open',
+              updatedAt: '2026-01-02T00:00:00.000Z',
+              createdAt: '2026-01-01T00:00:00.000Z',
+              closedAt: null,
+              title: 'Sample',
+              body: 'Original body',
+              author: 'alice',
+              labels: [],
+              assignees: [],
+              milestone: null,
+            },
+            comments: [{
+              id: 99,
+              body: 'Existing comment',
+              createdAt: '2026-01-02T00:00:00.000Z',
+              updatedAt: '2026-01-02T00:00:00.000Z',
+              author: 'bob',
+            }],
+          },
+        },
+      },
+      executions: [],
+    })
+    const candidate = analyzeMirrorEdits({
+      number: 1,
+      markdown: edited,
+      baseline,
+    }).candidates.find(item => item.action === 'set-body')!
+    await confirmMirrorExtraction({
+      storageDirAbsolute: storageDir,
+      executeFilePath: join(storageDir, 'execute.yml'),
+      candidate,
+    })
+    const restored = await readFile(join(storageDir, filePath), 'utf8')
+    expect(restored).toContain('Original body')
+    expect(restored).not.toContain('Edited body')
+    expect(restored).toContain('Keep this new comment')
+    const next = analyzeMirrorEdits({ number: 1, markdown: restored, baseline })
+    expect(next.candidates).toHaveLength(1)
+    expect(next.candidates[0]?.action).toBe('add-comment')
+  })
 })

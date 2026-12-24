@@ -7,7 +7,10 @@ import { EXECUTION_JOURNAL_FILE_NAME } from '../constants'
 import { operationSignature } from '../core/operations'
 import { withProjectWriter } from '../core/project-writer'
 import { writeFileEnsured } from '../utils/fs'
+
 import { isRepoLabelOp } from './types'
+
+const COMMENT_CLOCK_SKEW_MS = 5 * 60 * 1000
 
 export type ExecutionJournalStatus
   = | 'pending'
@@ -147,7 +150,7 @@ async function detectOperationApplied(
 
   if (op.action === 'add-comment') {
     const comments = await provider.fetchComments(op.number)
-    const found = comments.some(comment => comment.body?.trim() === op.body.trim() && Date.parse(comment.createdAt) >= Date.parse(startedAt))
+    const found = comments.some(comment => commentMatches(comment, op.body, startedAt))
     return found ? 'applied' : 'not-applied'
   }
 
@@ -156,7 +159,7 @@ async function detectOperationApplied(
       provider.fetchItemSnapshot(op.number),
       provider.fetchComments(op.number),
     ])
-    const hasComment = comments.some(comment => comment.body?.trim() === op.body.trim() && Date.parse(comment.createdAt) >= Date.parse(startedAt))
+    const hasComment = comments.some(comment => commentMatches(comment, op.body, startedAt))
     if (hasComment && snapshot.state === 'closed')
       return 'applied'
     if (!hasComment && snapshot.state === 'open')
@@ -215,4 +218,14 @@ async function detectOperationApplied(
 
 function sameSet(a: Set<string>, b: string[]): boolean {
   return a.size === b.length && b.every(value => a.has(value))
+}
+
+function commentMatches(comment: { body: string | null, createdAt: string }, body: string, startedAt: string): boolean {
+  if (comment.body?.trim() !== body.trim())
+    return false
+  const created = Date.parse(comment.createdAt)
+  const started = Date.parse(startedAt)
+  if (Number.isNaN(created) || Number.isNaN(started))
+    return true
+  return created >= started - COMMENT_CLOCK_SKEW_MS
 }

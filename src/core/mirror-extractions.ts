@@ -6,9 +6,10 @@ import { compressOps } from '../execute/compress'
 import { ensureExecuteArtifacts } from '../execute/schema'
 import { readAndValidateExecuteFileWithSource, writeExecuteFile } from '../execute/validate'
 import { MIRROR_COMMENTS_END, MIRROR_COMMENTS_START, MIRROR_DESCRIPTION_END, MIRROR_DESCRIPTION_START, renderIssueMarkdown } from '../sync/markdown'
-import { loadSyncState, saveSyncState } from '../sync/state'
+import { loadSyncState } from '../sync/state'
 import { writeFileEnsured } from '../utils/fs'
 import { normalizeReactions } from '../utils/reactions'
+import { createOperationBaseline } from './operation-baseline'
 import { withProjectWriter } from './project-writer'
 
 export interface MirrorSections {
@@ -60,6 +61,15 @@ export function createMirrorBaseline(markdown: string): SyncItemState['mirrorBas
 
 export function applyMirrorBaseline(tracked: SyncItemState, markdown: string): void {
   tracked.mirrorBaseline = createMirrorBaseline(markdown)
+}
+
+function replaceBetween(markdown: string, startMarker: string, endMarker: string, content: string): string {
+  const start = markdown.indexOf(startMarker)
+  const contentStart = start + startMarker.length
+  const end = markdown.indexOf(endMarker, contentStart)
+  if (start < 0 || end < 0)
+    throw new Error('Cannot restore mirror section without boundary markers')
+  return `${markdown.slice(0, contentStart)}\n\n${content}\n\n${markdown.slice(end)}`
 }
 
 export function analyzeMirrorEdits(input: {
@@ -159,7 +169,7 @@ export async function confirmMirrorExtraction(options: {
   candidate: MirrorExtractionCandidate
   repo?: string
 }): Promise<void> {
-  const { storageDirAbsolute, executeFilePath, candidate, repo } = options
+  const { storageDirAbsolute, executeFilePath, candidate } = options
   await withProjectWriter(storageDirAbsolute, async () => {
     const syncState = await loadSyncState(storageDirAbsolute)
     const tracked = syncState.items[String(candidate.number)]
@@ -178,20 +188,24 @@ export async function confirmMirrorExtraction(options: {
 
     await ensureExecuteArtifacts(executeFilePath)
     const current = await readAndValidateExecuteFileWithSource(executeFilePath)
+    const queuedOp = {
+      action: candidate.action,
+      number: candidate.number,
+      body: candidate.body,
+      ifUnchangedSince: tracked.data.item.updatedAt,
+    } as const
+    const baseline = createOperationBaseline(queuedOp, syncState)
     const next = compressOps([
       ...current.ops,
-      {
-        action: candidate.action,
-        number: candidate.number,
-        body: candidate.body,
-        ifUnchangedSince: tracked.data.item.updatedAt,
-      } as const,
+      baseline ? { ...queuedOp, baseline } : queuedOp,
     ])
     await writeExecuteFile(executeFilePath, next)
 
-    const restored = renderTrackedItemMarkdown(tracked, repo ?? syncState.repo ?? 'owner/repo', new Date().toISOString())
-    applyMirrorBaseline(tracked, restored)
+    if (!tracked.mirrorBaseline)
+      throw new Error('Cannot restore mirror section without a baseline')
+    const restored = candidate.action === 'set-body'
+      ? replaceBetween(markdown, MIRROR_DESCRIPTION_START, MIRROR_DESCRIPTION_END, tracked.mirrorBaseline.description)
+      : replaceBetween(markdown, MIRROR_COMMENTS_START, MIRROR_COMMENTS_END, tracked.mirrorBaseline.comments)
     await writeFileEnsured(markdownPath, restored)
-    await saveSyncState(storageDirAbsolute, syncState)
   })
 }

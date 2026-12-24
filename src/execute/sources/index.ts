@@ -1,11 +1,15 @@
 import type { LocatedOperation } from '../../core/operations'
+import type { PendingOp } from '../types'
 import type { ExecuteLoadResult } from './types'
 import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'pathe'
 import { EXECUTE_MD_FILE_NAME } from '../../constants'
-import { mergeSourcedOperations } from '../../core/operations'
+import { createOperationBaseline } from '../../core/operation-baseline'
+import { findSourceConflicts, mergeSourcedOperations } from '../../core/operations'
 import { diagnostics } from '../../logger'
+import { loadSyncState } from '../../sync/state'
 import { pathExists } from '../../utils/fs'
+import { isRepoLabelOp } from '../types'
 import { readAndValidateExecuteFileWithSource, validateExecuteRules, writeExecuteFile } from '../validate'
 import { readExecuteMdFile, stringifyExecuteMd } from './execute-md'
 import { loadMirrorSource } from './mirror'
@@ -18,10 +22,18 @@ export async function loadExecuteSources(executeFilePath: string): Promise<Execu
   const ymlOps = yml.ops
   const executeMd = await readExecuteMdFile(executeMdPath)
   const mirror = await loadMirrorSource(storageDir)
+  const syncState = await loadSyncState(storageDir)
+
+  const withBaseline = (op: PendingOp): PendingOp => {
+    if (isRepoLabelOp(op) || op.baseline)
+      return op
+    const baseline = createOperationBaseline(op, syncState)
+    return baseline ? { ...op, baseline } : op
+  }
 
   const located: LocatedOperation[] = [
-    ...ymlOps.map((op, index) => ({ op, location: { source: 'execute.yml' as const, index } })),
-    ...executeMd.ops.map((op, index) => ({ op, location: { source: 'execute.md' as const, index } })),
+    ...ymlOps.map((op, index) => ({ op: withBaseline(op), location: { source: 'execute.yml' as const, index } })),
+    ...executeMd.ops.map((op, index) => ({ op: withBaseline(op), location: { source: 'execute.md' as const, index } })),
     ...mirror.entries.map((entry, index) => ({
       op: entry.op,
       location: { source: 'mirror' as const, index, filePath: entry.filePath },
@@ -29,13 +41,15 @@ export async function loadExecuteSources(executeFilePath: string): Promise<Execu
   ]
   const merged = mergeSourcedOperations(located)
   const mergedOps = merged.map(item => item.op)
+  const conflicts = findSourceConflicts(merged)
   const customErrors = validateExecuteRules(mergedOps)
   if (customErrors.length)
     throw diagnostics.GHFS0108({ detail: customErrors.join('; ') })
 
   return {
     ops: mergedOps,
-    warnings: [...executeMd.warnings, ...mirror.warnings],
+    warnings: [...executeMd.warnings, ...mirror.warnings, ...new Set(conflicts.values())],
+    conflicts,
     async writeRemaining(remainingIndexes) {
       const remainingLocations = new Set<string>()
       for (const index of remainingIndexes) {

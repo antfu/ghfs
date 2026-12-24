@@ -177,6 +177,9 @@ export async function runExecuteCommand(
             selectedIndexes,
             nonInteractive: true,
             continueOnError: Boolean(options.continueOnError),
+            confirmConflict: interactive && prompts.resolveConflict
+              ? async (op, conflict) => (await prompts.resolveConflict!(op, conflict)) ?? 'keep'
+              : undefined,
             onWarning: warning => printer.warn(warning),
             prompts,
           })
@@ -206,7 +209,7 @@ export async function runExecuteCommand(
 
         printExecutionSummary(printer, result)
 
-        if (result.failed > 0)
+        if (hasUnresolvedOutcome(result))
           process.exitCode = 1
         return
       }
@@ -233,7 +236,7 @@ export async function runExecuteCommand(
 
   printExecutionSummary(printer, result)
 
-  if (result.failed > 0)
+  if (hasUnresolvedOutcome(result))
     process.exitCode = 1
 }
 
@@ -302,4 +305,11 @@ function printExecutionSummary(printer: CliPrinter, result: ExecutionResult): vo
     return
   }
   printer.success(summary)
+}
+
+function hasUnresolvedOutcome(result: ExecutionResult): boolean {
+  return result.failed > 0
+    || Boolean(result.needsConfirmation)
+    || Boolean(result.needsReview)
+    || Boolean(result.remoteAppliedLocalPending)
 }

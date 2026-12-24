@@ -214,8 +214,34 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
         continue
       }
 
+      const sourceConflict = sources.conflicts?.get(index)
+      if (sourceConflict) {
+        needsConfirmation += 1
+        blockedScopes.add(scope)
+        const detail: ExecutionResult['details'][number] = {
+          op: index + 1,
+          action: op.action,
+          ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
+          status: 'needs-confirmation',
+          message: sourceConflict,
+        }
+        details.push(detail)
+        options.reporter?.onProgress?.({
+          repo: options.repo,
+          mode: 'apply',
+          planned: selected.length,
+          completed: details.length,
+          applied,
+          failed,
+          detail,
+        })
+        if (!options.continueOnError)
+          break
+        continue
+      }
+
       const journalKey = journalOperationKey(op)
-      if (!isRepoLabelOp(op) || true) {
+      {
         const reviewMessage = recovery.needsReview.get(journalKey)
         if (reviewMessage) {
           needsReview += 1

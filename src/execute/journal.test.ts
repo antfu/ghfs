@@ -108,4 +108,20 @@ describe('execution journal', () => {
     const journal = await loadExecutionJournal(dir)
     expect(journal.entries[key]?.status).toBe('needs-review')
   })
+  it('tolerates small server/local clock skew when matching sent comments', async () => {
+    const dir = await createDir()
+    const op: PendingOp = { action: 'add-comment', number: 1, body: 'Clock skewed comment' }
+    const key = await recordOperationStatus(dir, op, 'applying', { runId: 'run-1' })
+    const provider = createProvider({
+      fetchComments: vi.fn(async () => [{
+        id: 11,
+        body: 'Clock skewed comment',
+        createdAt: new Date(Date.now() - 60_000).toISOString(),
+        updatedAt: new Date(Date.now() - 60_000).toISOString(),
+        author: 'me',
+      }]),
+    })
+    const result = await reconcileExecutionJournal(dir, provider)
+    expect(result.appliedKeys.has(key)).toBe(true)
+  })
 })

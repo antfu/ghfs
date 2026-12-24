@@ -1,6 +1,6 @@
 import type { ProviderItem, SyncItemState } from '../types'
 import type { ItemSyncStats, PatchPlan, PreparedIssueCandidate, SyncContext } from './sync-repository-types'
-import { readdir } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { basename, join } from 'pathe'
 import { CLOSED_DIR_NAME, ISSUE_DIR_NAME, PULL_DIR_NAME } from '../constants'
 import { applyMirrorBaseline, renderTrackedItemMarkdown } from '../core/mirror-extractions'
@@ -16,11 +16,22 @@ import {
 } from './sync-repository-storage'
 import { relativeToStorage, resolvePatchPlan, shouldDropUntrackedClosedItem, shouldSyncPrDetails } from './sync-repository-utils'
 
+async function hasLocalMarkdownEdits(context: SyncContext, tracked: SyncItemState): Promise<boolean> {
+  const markdownPath = join(context.storageDirAbsolute, tracked.filePath)
+  if (!await pathExists(markdownPath))
+    return false
+  const local = await readFile(markdownPath, 'utf8')
+  const expected = renderTrackedItemMarkdown(tracked, context.repoSlug, tracked.lastSyncedAt)
+  return local !== expected
+}
+
 export async function prepareIssueCandidateSync(context: SyncContext, issue: ProviderItem): Promise<PreparedIssueCandidate> {
   const number = issue.number
   const kind = issue.kind
   const state = issue.state
   const tracked = context.syncState.items[String(number)]
+  const preserveLocal = tracked?.mirrorBaseline ? await hasLocalMarkdownEdits(context, tracked) : false
+  const previousBaseline = tracked?.mirrorBaseline
   const paths = await resolveIssuePaths(context.storageDirAbsolute, kind, number, issue.title, state, tracked?.filePath)
 
   const patchPlan = resolvePatchPlan(context.config.sync.patches, kind, state)
@@ -81,12 +92,15 @@ export async function prepareIssueCandidateSync(context: SyncContext, issue: Pro
     patchPlan.shouldWritePatch ? paths.patchPath : undefined,
     data,
   )
+  if (preserveLocal && previousBaseline)
+    context.syncState.items[String(number)]!.mirrorBaseline = previousBaseline
 
+  const resolvedAction = resolveSyncAction(shouldWrite, paths, state)
   return {
     number,
     kind,
     state,
-    action: resolveSyncAction(shouldWrite, paths, state),
+    action: preserveLocal && resolvedAction !== 'remove' ? 'skip' : resolvedAction,
     paths,
     patchPlan,
   }
@@ -173,13 +187,16 @@ export async function rematerializeTrackedMarkdown(context: SyncContext): Promis
       tracked.filePath,
     )
 
+    processed += 1
+    if (tracked.mirrorBaseline && await hasLocalMarkdownEdits(context, tracked))
+      continue
+
     moved += await moveMarkdownByState(paths, tracked.state)
     await writeFileEnsured(paths.targetPath, buildTrackedMarkdown(context, tracked))
 
     tracked.filePath = relativeToStorage(context.storageDirAbsolute, paths.targetPath)
     tracked.lastSyncedAt = context.syncedAt
 
-    processed += 1
     written += 1
   }
 

@@ -964,6 +964,56 @@ describe('syncRepository', () => {
 
     await rm(cwd, { recursive: true, force: true })
   })
+  it('preserves local markdown edits when the remote item updates', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-preserve-local-'))
+    const storageDir = join(cwd, '.ghfs')
+    const issuesDir = join(storageDir, 'issues')
+    await mkdir(issuesDir, { recursive: true })
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-05T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-01T00:00:00.000Z',
+      items: {
+        1: {
+          ...createTrackedItem({
+            number: 1,
+            kind: 'issue',
+            state: 'open',
+            updatedAt: '2026-01-02T00:00:00.000Z',
+            filePath: 'issues/00001-issue-1.md',
+          }),
+          mirrorBaseline: {
+            version: 1 as const,
+            description: 'Issue 1 body',
+            comments: '_No comments._',
+          },
+        },
+      },
+      executions: [],
+    }, null, 2), 'utf8')
+    const markdownPath = join(issuesDir, '00001-issue-1.md')
+    const localEdit = '# My local edit\n\nDo not overwrite me\n'
+    await writeFile(markdownPath, localEdit, 'utf8')
+    const paginateItems = vi.fn(async function* () {
+      yield [createIssue({
+        number: 1,
+        kind: 'issue',
+        state: 'open',
+        updatedAt: '2026-01-10T00:00:00.000Z',
+        title: 'Issue 1',
+      })]
+    })
+    await syncRepository({
+      config: createConfig(cwd),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider: createMockProvider({ paginateItems }),
+    })
+    await expect(readFile(markdownPath, 'utf8')).resolves.toBe(localEdit)
+    await rm(cwd, { recursive: true, force: true })
+  })
+
   it('keeps the previous cursor and state when materialization fails, then recovers', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
     const storageDir = join(cwd, '.ghfs')

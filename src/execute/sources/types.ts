@@ -3,6 +3,7 @@ import type { PendingOp, PendingSimpleOp } from '../types'
 export interface ExecuteLoadResult {
   ops: PendingOp[]
   warnings: string[]
+  conflicts?: Map<number, string>
   writeRemaining: (remainingIndexes: Set<number>) => Promise<void>
 }
 
