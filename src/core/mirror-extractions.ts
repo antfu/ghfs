@@ -1,0 +1,197 @@
+import type { SyncItemState } from '../types/sync-state'
+import { readFile } from 'node:fs/promises'
+import { hash } from 'ohash'
+import { join } from 'pathe'
+import { compressOps } from '../execute/compress'
+import { ensureExecuteArtifacts } from '../execute/schema'
+import { readAndValidateExecuteFileWithSource, writeExecuteFile } from '../execute/validate'
+import { MIRROR_COMMENTS_END, MIRROR_COMMENTS_START, MIRROR_DESCRIPTION_END, MIRROR_DESCRIPTION_START, renderIssueMarkdown } from '../sync/markdown'
+import { loadSyncState, saveSyncState } from '../sync/state'
+import { writeFileEnsured } from '../utils/fs'
+import { normalizeReactions } from '../utils/reactions'
+import { withProjectWriter } from './project-writer'
+
+export interface MirrorSections {
+  description: string
+  comments: string
+}
+
+export interface MirrorExtractionCandidate {
+  id: string
+  number: number
+  action: 'set-body' | 'add-comment'
+  body: string
+}
+
+export interface MirrorEditAnalysis {
+  candidates: MirrorExtractionCandidate[]
+  warnings: string[]
+}
+
+function between(markdown: string, startMarker: string, endMarker: string): string | undefined {
+  const start = markdown.indexOf(startMarker)
+  if (start < 0)
+    return undefined
+  const contentStart = start + startMarker.length
+  const end = markdown.indexOf(endMarker, contentStart)
+  if (end < 0)
+    return undefined
+  return markdown.slice(contentStart, end).trim()
+}
+
+export function readMirrorSections(markdown: string): MirrorSections | undefined {
+  const description = between(markdown, MIRROR_DESCRIPTION_START, MIRROR_DESCRIPTION_END)
+  const comments = between(markdown, MIRROR_COMMENTS_START, MIRROR_COMMENTS_END)
+  if (description === undefined || comments === undefined)
+    return undefined
+  return { description, comments }
+}
+
+export function createMirrorBaseline(markdown: string): SyncItemState['mirrorBaseline'] {
+  const sections = readMirrorSections(markdown)
+  if (!sections)
+    throw new Error('Cannot create mirror baseline without section markers')
+  return {
+    version: 1,
+    description: sections.description,
+    comments: sections.comments,
+  }
+}
+
+export function applyMirrorBaseline(tracked: SyncItemState, markdown: string): void {
+  tracked.mirrorBaseline = createMirrorBaseline(markdown)
+}
+
+export function analyzeMirrorEdits(input: {
+  number: number
+  markdown: string
+  baseline?: SyncItemState['mirrorBaseline']
+}): MirrorEditAnalysis {
+  const candidates: MirrorExtractionCandidate[] = []
+  const warnings: string[] = []
+  if (!input.baseline)
+    return { candidates, warnings }
+
+  const sections = readMirrorSections(input.markdown)
+  if (!sections) {
+    warnings.push(`mirror #${input.number}: missing section boundary markers; body/comments changes were not analyzed`)
+    return { candidates, warnings }
+  }
+
+  const baselineDescription = input.baseline.description.trim()
+  const currentDescription = sections.description.trim()
+  if (currentDescription !== baselineDescription) {
+    candidates.push({
+      id: hash({ number: input.number, action: 'set-body', body: currentDescription }),
+      number: input.number,
+      action: 'set-body',
+      body: currentDescription,
+    })
+  }
+
+  const baselineComments = input.baseline.comments.trim()
+  const currentComments = sections.comments.trim()
+  if (currentComments !== baselineComments) {
+    const baselineEmpty = baselineComments === '_No comments._' || baselineComments === ''
+    if (currentComments.startsWith(baselineComments) && !baselineEmpty) {
+      const extra = currentComments.slice(baselineComments.length).trim()
+      if (extra) {
+        candidates.push({
+          id: hash({ number: input.number, action: 'add-comment', body: extra }),
+          number: input.number,
+          action: 'add-comment',
+          body: extra,
+        })
+      }
+    }
+    else if (baselineEmpty) {
+      const extra = currentComments.replace(/^_No comments\._\s*/, '').trim()
+      if (extra) {
+        candidates.push({
+          id: hash({ number: input.number, action: 'add-comment', body: extra }),
+          number: input.number,
+          action: 'add-comment',
+          body: extra,
+        })
+      }
+    }
+    else {
+      warnings.push(`mirror #${input.number}: unsupported change inside existing comments; the edit was kept and no operation was extracted`)
+    }
+  }
+
+  return { candidates, warnings }
+}
+
+export function renderTrackedItemMarkdown(tracked: SyncItemState, repoSlug: string, syncedAt: string): string {
+  return renderIssueMarkdown({
+    repo: repoSlug,
+    number: tracked.data.item.number,
+    kind: tracked.data.item.kind,
+    url: tracked.data.item.url,
+    state: tracked.data.item.state,
+    title: tracked.data.item.title,
+    body: tracked.data.item.body ?? '',
+    author: tracked.data.item.author ?? 'unknown',
+    labels: tracked.data.item.labels,
+    assignees: tracked.data.item.assignees,
+    milestone: tracked.data.item.milestone,
+    createdAt: tracked.data.item.createdAt,
+    updatedAt: tracked.data.item.updatedAt,
+    closedAt: tracked.data.item.closedAt,
+    lastSyncedAt: syncedAt,
+    reactions: normalizeReactions(tracked.data.item.reactions),
+    comments: tracked.data.comments.map(comment => ({
+      id: comment.id,
+      author: comment.author ?? 'unknown',
+      body: comment.body ?? '',
+      createdAt: comment.createdAt,
+      updatedAt: comment.updatedAt,
+      reactions: normalizeReactions(comment.reactions),
+    })),
+    pr: tracked.data.pull,
+  })
+}
+
+export async function confirmMirrorExtraction(options: {
+  storageDirAbsolute: string
+  executeFilePath: string
+  candidate: MirrorExtractionCandidate
+  repo?: string
+}): Promise<void> {
+  const { storageDirAbsolute, executeFilePath, candidate, repo } = options
+  await withProjectWriter(storageDirAbsolute, async () => {
+    const syncState = await loadSyncState(storageDirAbsolute)
+    const tracked = syncState.items[String(candidate.number)]
+    if (!tracked)
+      throw new Error(`No tracked item #${candidate.number} for mirror extraction`)
+
+    const markdownPath = join(storageDirAbsolute, tracked.filePath)
+    const markdown = await readFile(markdownPath, 'utf8')
+    const analysis = analyzeMirrorEdits({
+      number: candidate.number,
+      markdown,
+      baseline: tracked.mirrorBaseline,
+    })
+    if (!analysis.candidates.some(item => item.id === candidate.id))
+      throw new Error(`Mirror extraction candidate is no longer valid: ${candidate.id}`)
+
+    await ensureExecuteArtifacts(executeFilePath)
+    const current = await readAndValidateExecuteFileWithSource(executeFilePath)
+    const next = compressOps([
+      ...current.ops,
+      {
+        action: candidate.action,
+        number: candidate.number,
+        body: candidate.body,
+        ifUnchangedSince: tracked.data.item.updatedAt,
+      } as const,
+    ])
+    await writeExecuteFile(executeFilePath, next)
+
+    const restored = renderTrackedItemMarkdown(tracked, repo ?? syncState.repo ?? 'owner/repo', new Date().toISOString())
+    applyMirrorBaseline(tracked, restored)
+    await writeFileEnsured(markdownPath, restored)
+    await saveSyncState(storageDirAbsolute, syncState)
+  })
+}

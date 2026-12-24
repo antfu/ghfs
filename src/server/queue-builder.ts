@@ -45,6 +45,7 @@ export async function buildQueueState(options: BuildQueueStateOptions): Promise<
 
   return {
     entries,
+    extractions: mirror.extractions,
     warnings: [...yml.warnings, ...md.warnings, ...mirror.warnings],
     upCount: entries.length,
   }

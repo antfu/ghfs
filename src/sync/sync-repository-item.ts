@@ -3,11 +3,10 @@ import type { ItemSyncStats, PatchPlan, PreparedIssueCandidate, SyncContext } fr
 import { readdir } from 'node:fs/promises'
 import { basename, join } from 'pathe'
 import { CLOSED_DIR_NAME, ISSUE_DIR_NAME, PULL_DIR_NAME } from '../constants'
+import { applyMirrorBaseline, renderTrackedItemMarkdown } from '../core/mirror-extractions'
 import { diagnostics } from '../logger'
 import { formatIssueNumber } from '../utils/format'
 import { movePath, pathExists, removePatchIfExists, removePath, writeFileEnsured } from '../utils/fs'
-import { normalizeReactions } from '../utils/reactions'
-import { renderIssueMarkdown } from './markdown'
 import {
   getExistingMarkdownPaths,
   moveMarkdownByState,
@@ -299,33 +298,9 @@ async function syncPatchByPlan(
 }
 
 function buildTrackedMarkdown(context: SyncContext, tracked: SyncItemState): string {
-  return renderIssueMarkdown({
-    repo: context.repoSlug,
-    number: tracked.data.item.number,
-    kind: tracked.data.item.kind,
-    url: tracked.data.item.url,
-    state: tracked.data.item.state,
-    title: tracked.data.item.title,
-    body: tracked.data.item.body ?? '',
-    author: tracked.data.item.author ?? 'unknown',
-    labels: tracked.data.item.labels,
-    assignees: tracked.data.item.assignees,
-    milestone: tracked.data.item.milestone,
-    createdAt: tracked.data.item.createdAt,
-    updatedAt: tracked.data.item.updatedAt,
-    closedAt: tracked.data.item.closedAt,
-    lastSyncedAt: context.syncedAt,
-    reactions: normalizeReactions(tracked.data.item.reactions),
-    comments: tracked.data.comments.map(comment => ({
-      id: comment.id,
-      author: comment.author ?? 'unknown',
-      body: comment.body ?? '',
-      createdAt: comment.createdAt,
-      updatedAt: comment.updatedAt,
-      reactions: normalizeReactions(comment.reactions),
-    })),
-    pr: tracked.data.pull,
-  })
+  const markdown = renderTrackedItemMarkdown(tracked, context.repoSlug, context.syncedAt)
+  applyMirrorBaseline(tracked, markdown)
+  return markdown
 }
 
 async function moveExtraMarkdownFilesToClosed(storageDirAbsolute: string, expectedPaths: Set<string>): Promise<number> {

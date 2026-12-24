@@ -1,7 +1,9 @@
+import type { MirrorExtractionCandidate } from '../../core/mirror-extractions'
 import type { PendingOp } from '../types'
 import { readFile } from 'node:fs/promises'
 import { join } from 'pathe'
 import { parse } from 'yaml'
+import { analyzeMirrorEdits } from '../../core/mirror-extractions'
 import { diagnostics, formatInline } from '../../logger'
 import { loadSyncState } from '../../sync/state'
 import { formatIssueNumber } from '../../utils/format'
@@ -15,6 +17,7 @@ export interface MirrorSourceEntry {
 export interface MirrorSourceResult {
   ops: PendingOp[]
   entries: MirrorSourceEntry[]
+  extractions: MirrorExtractionCandidate[]
   warnings: string[]
 }
 
@@ -22,6 +25,7 @@ export async function loadMirrorSource(storageDir: string): Promise<MirrorSource
   const syncState = await loadSyncState(storageDir)
   const ops: PendingOp[] = []
   const entries: MirrorSourceEntry[] = []
+  const extractions: MirrorExtractionCandidate[] = []
   const warnings: string[] = []
   const repo = syncState.repo
 
@@ -44,6 +48,16 @@ export async function loadMirrorSource(storageDir: string): Promise<MirrorSource
       continue
     }
 
+    if (tracked.mirrorBaseline) {
+      const analysis = analyzeMirrorEdits({
+        number: tracked.number,
+        markdown: raw,
+        baseline: tracked.mirrorBaseline,
+      })
+      extractions.push(...analysis.candidates)
+      warnings.push(...analysis.warnings)
+    }
+
     const trackedItem = tracked.data.item
     const itemOps = computeMirrorOps({
       number: tracked.number,
@@ -62,7 +76,7 @@ export async function loadMirrorSource(storageDir: string): Promise<MirrorSource
       entries.push({ op, filePath: tracked.filePath })
   }
 
-  return { ops, entries, warnings }
+  return { ops, entries, extractions, warnings }
 }
 
 interface MirrorFields {

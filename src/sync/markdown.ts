@@ -3,6 +3,11 @@ import type { ProviderReactions, ProviderReviewDecision, ProviderReviewerState }
 import { stringify } from 'yaml'
 import { normalizeReactions } from '../utils/reactions'
 
+export const MIRROR_DESCRIPTION_START = '<!-- ghfs:description:start -->'
+export const MIRROR_DESCRIPTION_END = '<!-- ghfs:description:end -->'
+export const MIRROR_COMMENTS_START = '<!-- ghfs:comments:start -->'
+export const MIRROR_COMMENTS_END = '<!-- ghfs:comments:end -->'
+
 export interface MarkdownComment {
   id: number
   author: string
@@ -106,7 +111,11 @@ export function renderIssueMarkdown(input: MarkdownDocumentInput): string {
     '',
     '## Description',
     '',
+    MIRROR_DESCRIPTION_START,
+    '',
     input.body?.trim() || '_No description._',
+    '',
+    MIRROR_DESCRIPTION_END,
   ]
   const bodyReactionsLine = formatReactionsLine(input.reactions)
   if (bodyReactionsLine) {
@@ -117,6 +126,8 @@ export function renderIssueMarkdown(input: MarkdownDocumentInput): string {
   sections.push('---')
   sections.push('')
   sections.push('## Comments')
+  sections.push('')
+  sections.push(MIRROR_COMMENTS_START)
   sections.push('')
 
   if (input.comments.length === 0) {
@@ -141,6 +152,7 @@ export function renderIssueMarkdown(input: MarkdownDocumentInput): string {
       sections.push('')
     }
   }
+  sections.push(MIRROR_COMMENTS_END)
 
   return [
     '---',

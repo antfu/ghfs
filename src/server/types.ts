@@ -1,3 +1,4 @@
+import type { MirrorExtractionCandidate } from '../core/mirror-extractions'
 import type { OperationLocation } from '../core/operations'
 import type { PendingOp } from '../execute/types'
 import type { SyncProgressSnapshot, SyncStage, SyncSummary } from '../sync/contracts'
@@ -32,6 +33,7 @@ export interface QueueEntry {
 
 export interface QueueState {
   entries: QueueEntry[]
+  extractions?: MirrorExtractionCandidate[]
   warnings: string[]
   /** Total queued ops; drives the ↑ counter. */
   upCount: number
