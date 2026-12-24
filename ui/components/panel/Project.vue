@@ -31,6 +31,7 @@ const props = withDefaults(defineProps<{
   searchPlaceholder?: string
   emptyTitle?: string
   emptyMessage?: string
+  closedNotice?: { number: number, kind: 'issue' | 'pull' } | null
 }>(), {
   searchHighlight: '',
   loading: false,
@@ -40,6 +41,7 @@ const props = withDefaults(defineProps<{
   project: null,
   projects: () => [],
   searching: false,
+  closedNotice: null,
 })
 
 const emit = defineEmits<{
@@ -116,7 +118,7 @@ const showError = computed(() => Boolean(props.loadError) && !props.hasPayload)
 
         <Pane :size="100 - listPaneSize" class="bg-base">
           <div class="h-full" data-testid="detail-panel">
-            <PanelDetail :key="activeProjectId ?? '__none__'" :show-repo="showRepoName" />
+            <PanelDetail :key="activeProjectId ?? '__none__'" :show-repo="showRepoName" :closed-notice="closedNotice" />
           </div>
         </Pane>
       </Splitpanes>
