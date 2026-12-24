@@ -294,7 +294,36 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
       }
 
       const effectiveOp = applyRuntimeBaseline(op, runtimeBaselines)
-      const preflight = await preflightOperation(provider, effectiveOp)
+      let preflight: Awaited<ReturnType<typeof preflightOperation>>
+      try {
+        preflight = await preflightOperation(provider, effectiveOp)
+      }
+      catch (error) {
+        failed += 1
+        blockedScopes.add(scope)
+        const message = (error as Error).message
+        await recordOperationStatus(storageDirAbsolute, effectiveOp, 'failed', { runId, message })
+        const detail: ExecutionResult['details'][number] = {
+          op: index + 1,
+          action: op.action,
+          ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
+          status: 'failed',
+          message,
+        }
+        details.push(detail)
+        options.reporter?.onProgress?.({
+          repo: options.repo,
+          mode: 'apply',
+          planned: selected.length,
+          completed: details.length,
+          applied,
+          failed,
+          detail,
+        })
+        if (!options.continueOnError)
+          break
+        continue
+      }
       if (preflight.status === 'needs-confirmation') {
         const decision = options.confirmConflict
           ? await options.confirmConflict(op, preflight)

@@ -283,6 +283,7 @@ function createClientHandlers(): GhfsClientFunctions {
       const applied = event.result?.applied ?? prev?.processed ?? 0
       const planned = event.result?.planned ?? prev?.total ?? 0
       const notes = [
+        event.result?.failed ? `${event.result.failed} failed` : '',
         event.result?.needsConfirmation ? `${event.result.needsConfirmation} need confirmation` : '',
         event.result?.needsReview ? `${event.result.needsReview} need review` : '',
         event.result?.remoteAppliedLocalPending ? `${event.result.remoteAppliedLocalPending} pending local writeback` : '',

@@ -864,6 +864,56 @@ describe('executePendingChanges', () => {
     expect(result.applied).toBe(1)
     await cleanupTempFile(executeFilePath)
   })
+  it('records a preflight network error as failed and continues to the next op', async () => {
+    const opYaml = (num: number, title: string) => [
+      '- action: set-title',
+      `  number: ${num}`,
+      `  title: ${title}`,
+      '  baseline:',
+      '    capturedAt: "2026-01-01T00:00:00.000Z"',
+      '    item:',
+      '      title: Old title',
+      '      state: open',
+      '      labels: []',
+      '      assignees: []',
+      '      milestone: null',
+      '      updatedAt: "2026-01-02T00:00:00.000Z"',
+    ].join('\n')
+    const executeFilePath = await createTempExecuteFile(`${opYaml(1, 'New one')}\n${opYaml(2, 'New two')}\n`)
+    const actionSetTitle = vi.fn(async () => {})
+    const provider = createMockProvider({
+      actionSetTitle,
+      fetchItemSnapshot: vi.fn(async (number: number) => {
+        if (number === 1)
+          throw new Error('network down')
+        return {
+          number: 2,
+          kind: 'issue' as const,
+          updatedAt: '2026-01-02T00:00:00.000Z',
+          title: 'Old title',
+          state: 'open' as const,
+          labels: [],
+          assignees: [],
+          milestone: null,
+        }
+      }),
+    })
+    const result = await executePendingChanges({
+      config: createConfig(),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      executeFilePath,
+      apply: true,
+      nonInteractive: true,
+      continueOnError: true,
+    })
+    expect(result.failed).toBe(1)
+    expect(result.applied).toBe(1)
+    expect(actionSetTitle).toHaveBeenCalledTimes(1)
+    expect(actionSetTitle).toHaveBeenCalledWith(2, 'New two')
+    await cleanupTempFile(executeFilePath)
+  })
 })
 
 function createMockProvider(overrides: Partial<RepositoryProvider> = {}): RepositoryProvider {
