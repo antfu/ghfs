@@ -4,10 +4,11 @@ import type { PendingOp } from './types'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
-import { join } from 'pathe'
+import { dirname, join } from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveAiConfig } from '../config/load'
 import { executePendingChanges, isExecuteCancelledError } from './index'
+import { recordOperationStatus } from './journal'
 import { readAndValidateExecuteFile, writeExecuteFile } from './validate'
 
 describe('executePendingChanges', () => {
@@ -772,6 +773,64 @@ describe('executePendingChanges', () => {
     expect(actionAddLabels).toHaveBeenCalledWith(1, ['b'])
     expect(result.applied).toBe(2)
     expect(result.needsConfirmation).toBeUndefined()
+    await cleanupTempFile(executeFilePath)
+  })
+  it('recovers an interrupted remote write without repeating the API call', async () => {
+    const executeFilePath = await createTempExecuteFile('- action: close\n  number: 1\n')
+    await recordOperationStatus(dirname(executeFilePath), { action: 'close', number: 1 }, 'applying', { runId: 'previous-run' })
+    const actionClose = vi.fn(async () => {})
+    const provider = createMockProvider({
+      actionClose,
+      fetchItemSnapshot: vi.fn(async () => ({
+        number: 1,
+        kind: 'issue' as const,
+        updatedAt: '2026-01-03T00:00:00.000Z',
+        state: 'closed' as const,
+        title: 'Title',
+        labels: [],
+        assignees: [],
+        milestone: null,
+      })),
+    })
+
+    const result = await executePendingChanges({
+      config: createConfig(),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      executeFilePath,
+      apply: true,
+      nonInteractive: true,
+      continueOnError: false,
+    })
+
+    expect(actionClose).not.toHaveBeenCalled()
+    expect(result.applied).toBe(1)
+    expect(await readAndValidateExecuteFile(executeFilePath)).toEqual([])
+    await cleanupTempFile(executeFilePath)
+  })
+
+  it('routes an unreconcilable interrupted operation to needs-review without retrying', async () => {
+    const executeFilePath = await createTempExecuteFile('- action: merge\n  number: 1\n')
+    await recordOperationStatus(dirname(executeFilePath), { action: 'merge', number: 1 }, 'applying', { runId: 'previous-run' })
+    const actionMerge = vi.fn(async () => {})
+    const provider = createMockProvider({ actionMerge })
+
+    const result = await executePendingChanges({
+      config: createConfig(),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      executeFilePath,
+      apply: true,
+      nonInteractive: true,
+      continueOnError: true,
+    })
+
+    expect(actionMerge).not.toHaveBeenCalled()
+    expect(result.needsReview).toBe(1)
+    expect(result.details[0]?.status).toBe('needs-review')
+    expect(await readAndValidateExecuteFile(executeFilePath)).toHaveLength(1)
     await cleanupTempFile(executeFilePath)
   })
 })

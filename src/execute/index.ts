@@ -9,6 +9,7 @@ import { preflightOperation } from '../core/operation-preflight'
 import { withProjectWriter } from '../core/project-writer'
 import { diagnostics } from '../logger'
 import { createRepositoryProvider } from '../providers/factory'
+import { journalOperationKey, reconcileExecutionJournal, recordOperationStatus } from './journal'
 import { ensureExecuteArtifacts } from './schema'
 import { loadExecuteSources } from './sources'
 import { isRepoLabelOp } from './types'
@@ -176,6 +177,9 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
       repo: options.repo,
     })
 
+    const storageDirAbsolute = dirname(options.executeFilePath)
+    const recovery = await reconcileExecutionJournal(storageDirAbsolute, provider)
+
     const details: ExecutionResult['details'] = []
     const settledIndexes = new Set<number>()
     const blockedScopes = new Set<string>()
@@ -183,6 +187,8 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
     let applied = 0
     let failed = 0
     let needsConfirmation = 0
+    let needsReview = 0
+    let remoteAppliedLocalPending = 0
 
     for (const [position, item] of selected.entries()) {
       const { op, index } = item
@@ -206,6 +212,59 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
           detail,
         })
         continue
+      }
+
+      const journalKey = journalOperationKey(op)
+      if (!isRepoLabelOp(op) || true) {
+        const reviewMessage = recovery.needsReview.get(journalKey)
+        if (reviewMessage) {
+          needsReview += 1
+          blockedScopes.add(scope)
+          const detail: ExecutionResult['details'][number] = {
+            op: index + 1,
+            action: op.action,
+            ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
+            status: 'needs-review',
+            message: reviewMessage,
+          }
+          details.push(detail)
+          options.reporter?.onProgress?.({
+            repo: options.repo,
+            mode: 'apply',
+            planned: selected.length,
+            completed: details.length,
+            applied,
+            failed,
+            detail,
+          })
+          if (!options.continueOnError)
+            break
+          continue
+        }
+        if (recovery.appliedKeys.has(journalKey)) {
+          settledIndexes.add(index)
+          await persistRemainingOps(sources.writeRemaining, allOps, settledIndexes)
+          await recordOperationStatus(storageDirAbsolute, op, 'applied', { runId })
+          const detail: ExecutionResult['details'][number] = {
+            op: index + 1,
+            action: op.action,
+            ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
+            status: 'applied',
+            message: `Recovered operation already applied remotely: ${describeOp(op)}`,
+          }
+          details.push(detail)
+          applied += 1
+          options.reporter?.onProgress?.({
+            repo: options.repo,
+            mode: 'apply',
+            planned: selected.length,
+            completed: details.length,
+            applied,
+            failed,
+            detail,
+          })
+          continue
+        }
       }
 
       const effectiveOp = applyRuntimeBaseline(op, runtimeBaselines)
@@ -239,6 +298,7 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
         if (decision !== 'continue') {
           needsConfirmation += 1
           blockedScopes.add(scope)
+          await recordOperationStatus(storageDirAbsolute, effectiveOp, 'needs-confirmation', { runId, message: preflight.message })
           const detail: ExecutionResult['details'][number] = {
             op: index + 1,
             action: op.action,
@@ -262,48 +322,23 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
         }
       }
 
+      await recordOperationStatus(storageDirAbsolute, effectiveOp, 'applying', { runId })
+      let target: IssueKind | undefined
       try {
-        const target = await applyOperation(provider, effectiveOp)
-        settledIndexes.add(index)
-        await persistRemainingOps(sources.writeRemaining, allOps, settledIndexes)
-        const detail: ExecutionResult['details'][number] = {
-          op: index + 1,
-          action: op.action,
-          ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
-          target,
-          status: 'applied',
-          message: describeOp(op),
-        }
-        details.push(detail)
-        applied += 1
-        options.reporter?.onProgress?.({
-          repo: options.repo,
-          mode: 'apply',
-          planned: selected.length,
-          completed: details.length,
-          applied,
-          failed,
-          detail,
-        })
-
-        const needsLaterBaseline = !isRepoLabelOp(op) && 'baseline' in effectiveOp && effectiveOp.baseline
-          && selected.slice(position + 1).some(entry => !isRepoLabelOp(entry.op) && entry.op.number === op.number && 'baseline' in entry.op && entry.op.baseline)
-        if (needsLaterBaseline) {
-          const snapshot = await provider.fetchItemSnapshot(op.number)
-          const refreshed = baselineForOpAfterOwnWrite(effectiveOp, snapshot)
-          if (refreshed)
-            runtimeBaselines.set(op.number, refreshed)
-        }
+        target = await applyOperation(provider, effectiveOp)
       }
       catch (error) {
         failed += 1
         blockedScopes.add(scope)
+        const message = (error as Error).message
+        const journalStatus = error instanceof Diagnostic && error.name === 'GHFS0101' ? 'conflict' : 'failed'
+        await recordOperationStatus(storageDirAbsolute, effectiveOp, journalStatus, { runId, message })
         const detail: ExecutionResult['details'][number] = {
           op: index + 1,
           action: op.action,
           ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
           status: 'failed',
-          message: (error as Error).message,
+          message,
         }
         details.push(detail)
         options.reporter?.onProgress?.({
@@ -317,6 +352,72 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
         })
         if (!options.continueOnError)
           break
+        continue
+      }
+
+      await recordOperationStatus(storageDirAbsolute, effectiveOp, 'remote-applied-local-pending', { runId })
+      settledIndexes.add(index)
+      try {
+        await persistRemainingOps(sources.writeRemaining, allOps, settledIndexes)
+      }
+      catch (localError) {
+        remoteAppliedLocalPending += 1
+        blockedScopes.add(scope)
+        const detail: ExecutionResult['details'][number] = {
+          op: index + 1,
+          action: op.action,
+          ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
+          status: 'remote-applied-local-pending',
+          message: (localError as Error).message,
+        }
+        details.push(detail)
+        options.reporter?.onProgress?.({
+          repo: options.repo,
+          mode: 'apply',
+          planned: selected.length,
+          completed: details.length,
+          applied,
+          failed,
+          detail,
+        })
+        if (!options.continueOnError)
+          break
+        continue
+      }
+      await recordOperationStatus(storageDirAbsolute, effectiveOp, 'applied', { runId })
+
+      const detail: ExecutionResult['details'][number] = {
+        op: index + 1,
+        action: op.action,
+        ...(isRepoLabelOp(op) ? { label: affectedLabelName(op) } : { number: op.number }),
+        target,
+        status: 'applied',
+        message: describeOp(op),
+      }
+      details.push(detail)
+      applied += 1
+      options.reporter?.onProgress?.({
+        repo: options.repo,
+        mode: 'apply',
+        planned: selected.length,
+        completed: details.length,
+        applied,
+        failed,
+        detail,
+      })
+
+      const needsLaterBaseline = !isRepoLabelOp(op) && 'baseline' in effectiveOp && effectiveOp.baseline
+        && selected.slice(position + 1).some(entry => !isRepoLabelOp(entry.op) && entry.op.number === op.number && 'baseline' in entry.op && entry.op.baseline)
+      if (needsLaterBaseline) {
+        try {
+          const snapshot = await provider.fetchItemSnapshot(op.number)
+          const refreshed = baselineForOpAfterOwnWrite(effectiveOp, snapshot)
+          if (refreshed)
+            runtimeBaselines.set(op.number, refreshed)
+        }
+        catch {
+          // Baseline refresh is best-effort; the operation already applied successfully.
+        }
       }
     }
 
@@ -329,6 +430,8 @@ async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<E
       applied,
       failed,
       ...(needsConfirmation ? { needsConfirmation } : {}),
+      ...(needsReview ? { needsReview } : {}),
+      ...(remoteAppliedLocalPending ? { remoteAppliedLocalPending } : {}),
       details,
     }
 
