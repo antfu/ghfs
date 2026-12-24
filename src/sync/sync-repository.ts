@@ -2,6 +2,7 @@ import type { SyncOptions, SyncProgressSnapshot, SyncStage, SyncSummary } from '
 import type { IssueCandidates, PreparedIssueCandidate, SyncContext, SyncCounters } from './sync-repository-types'
 import { randomBytes } from 'node:crypto'
 import { resolve } from 'pathe'
+import { withProjectWriter } from '../core/project-writer'
 import { diagnostics } from '../logger'
 import { GHFS_VERSION } from '../meta'
 import { createRepositoryProvider } from '../providers/factory'
@@ -20,6 +21,11 @@ import { pruneMissingOpenTrackedItems, pruneTrackedClosedItems } from './sync-re
 import { addItemStats, createCounters } from './sync-repository-utils'
 
 export async function syncRepository(options: SyncOptions): Promise<SyncSummary> {
+  const storageDirAbsolute = resolve(options.config.cwd, options.config.directory)
+  return withProjectWriter(storageDirAbsolute, () => syncRepositoryUnlocked(options, storageDirAbsolute))
+}
+
+async function syncRepositoryUnlocked(options: SyncOptions, storageDirAbsolute: string): Promise<SyncSummary> {
   const reporter = options.reporter
   const startedAt = new Date()
   const startedAtIso = startedAt.toISOString()
@@ -28,7 +34,6 @@ export async function syncRepository(options: SyncOptions): Promise<SyncSummary>
     token: options.token,
     repo: options.repo,
   })
-  const storageDirAbsolute = resolve(options.config.cwd, options.config.directory)
   const targetNumbers = normalizeIssueNumbers(options.numbers)
   const counters = createCounters()
   const stageDurations = createStageDurations()
@@ -164,8 +169,6 @@ export async function syncRepository(options: SyncOptions): Promise<SyncSummary>
       syncContext.syncState.lastSince = since
       syncContext.syncState.lastRepoUpdatedAt = repoUpdatedAt
     }
-    await saveSyncState(syncContext.storageDirAbsolute, syncContext.syncState)
-
     await runStage('materialize', 'Materialize local files', async () => {
       for (const prepared of preparedCandidates)
         addItemStats(counters, await materializePreparedIssue(syncContext, prepared))

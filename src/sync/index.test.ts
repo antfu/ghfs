@@ -964,6 +964,50 @@ describe('syncRepository', () => {
 
     await rm(cwd, { recursive: true, force: true })
   })
+  it('keeps the previous cursor and state when materialization fails, then recovers', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
+    const storageDir = join(cwd, '.ghfs')
+    await mkdir(storageDir, { recursive: true })
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      ghfsVersion: GHFS_VERSION,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-01T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-01T00:00:00.000Z',
+      items: {},
+      executions: [],
+    }, null, 2), 'utf8')
+
+    const blocker = join(storageDir, 'issues', '00001-issue-1.md')
+    await mkdir(blocker, { recursive: true })
+
+    const paginateItems = vi.fn(async function* () {
+      yield [
+        createIssue({
+          number: 1,
+          kind: 'issue',
+          state: 'open',
+          updatedAt: '2026-01-10T00:00:00.000Z',
+          title: 'Issue 1',
+        }),
+      ]
+    })
+    const provider = createMockProvider({ paginateItems })
+    const config = createConfig(cwd)
+
+    await expect(syncRepository({ config, repo: 'owner/repo', token: 'test-token', provider })).rejects.toThrow()
+
+    const afterFailure = await loadSyncState(storageDir)
+    expect(afterFailure.lastSyncedAt).toBe('2026-01-01T00:00:00.000Z')
+    expect(afterFailure.items['1']).toBeUndefined()
+
+    await rm(blocker, { recursive: true, force: true })
+    await syncRepository({ config, repo: 'owner/repo', token: 'test-token', provider })
+    const afterRecovery = await loadSyncState(storageDir)
+    expect(afterRecovery.items['1']?.filePath).toBe('issues/00001-issue-1.md')
+    await expect(stat(join(storageDir, 'issues', '00001-issue-1.md'))).resolves.toBeDefined()
+    await rm(cwd, { recursive: true, force: true })
+  })
 })
 
 function createMockProvider(overrides: Partial<RepositoryProvider> = {}): RepositoryProvider {

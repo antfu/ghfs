@@ -3,6 +3,8 @@ import type { RepositoryProvider } from '../types/provider'
 import type { PendingOp } from './types'
 import process from 'node:process'
 import { Diagnostic } from 'nostics'
+import { dirname } from 'pathe'
+import { withProjectWriter } from '../core/project-writer'
 import { diagnostics } from '../logger'
 import { createRepositoryProvider } from '../providers/factory'
 import { ensureExecuteArtifacts } from './schema'
@@ -70,6 +72,10 @@ export function isExecuteCancelledError(error: unknown): error is Diagnostic {
 }
 
 export async function executePendingChanges(options: ExecuteOptions): Promise<ExecutionResult> {
+  return withProjectWriter(dirname(options.executeFilePath), () => executePendingChangesUnlocked(options))
+}
+
+async function executePendingChangesUnlocked(options: ExecuteOptions): Promise<ExecutionResult> {
   try {
     await ensureExecuteArtifacts(options.executeFilePath)
     const sources = await loadExecuteSources(options.executeFilePath)
