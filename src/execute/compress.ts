@@ -48,6 +48,8 @@ interface ItemState {
   milestone: { set: string | number } | 'clear' | null
   lock: { lock: true, reason?: LockReason } | { lock: false } | null
   draft: 'draft' | 'ready' | null
+  /** Standalone review-thread replies, deduped by target and body. */
+  reviewReplies: Array<{ commentId: number, body: string }>
   /** Last-write-wins review submission for this PR. */
   review: ReviewChange | null
   /** Last-write-wins merge submission for this PR. */
@@ -70,6 +72,7 @@ function createEmptyState(): ItemState {
     milestone: null,
     lock: null,
     draft: null,
+    reviewReplies: [],
     review: null,
     merge: null,
     ifUnchangedSince: undefined,
@@ -276,6 +279,11 @@ function applyOp(state: ItemState, op: PendingItemOp): void {
       state.review = { action: op.action, body: op.body }
       break
     }
+    case 'reply-review-comment': {
+      if (!state.reviewReplies.some(reply => reply.commentId === op.commentId && reply.body === op.body))
+        state.reviewReplies.push({ commentId: op.commentId, body: op.body })
+      break
+    }
     case 'merge': {
       state.merge = {
         kind: 'merge',
@@ -358,6 +366,9 @@ function emit(number: number, state: ItemState): PendingOp[] {
 
   for (const body of state.extraComments)
     out.push(withBase({ action: 'add-comment', number, body }))
+
+  for (const reply of state.reviewReplies)
+    out.push(withBase({ action: 'reply-review-comment', number, commentId: reply.commentId, body: reply.body }))
 
   if (state.review) {
     const reviewOp: PendingReviewOp = {

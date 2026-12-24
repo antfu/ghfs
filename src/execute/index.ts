@@ -486,6 +486,8 @@ function operationScopeKey(op: PendingOp): string {
     case 'request-changes':
     case 'review-comment':
       return `${prefix}:review`
+    case 'reply-review-comment':
+      return `${prefix}:review-thread:${op.commentId}`
     case 'merge':
     case 'enqueue-merge':
       return `${prefix}:merge`
@@ -645,6 +647,11 @@ async function applyOperation(provider: RepositoryProvider, op: PendingOp): Prom
     case 'review-comment':
       ensurePullAction(op.action, op.number, isPull)
       await provider.actionReviewComment(op.number, op.body ?? '')
+      break
+
+    case 'reply-review-comment':
+      ensurePullAction(op.action, op.number, isPull)
+      await provider.actionReplyReviewComment(op.number, op.commentId, op.body)
       break
 
     case 'merge':

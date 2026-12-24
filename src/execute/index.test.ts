@@ -833,6 +833,37 @@ describe('executePendingChanges', () => {
     expect(await readAndValidateExecuteFile(executeFilePath)).toHaveLength(1)
     await cleanupTempFile(executeFilePath)
   })
+  it('applies reply-review-comment to a pull request', async () => {
+    const executeFilePath = await createTempExecuteFile([
+      '- action: reply-review-comment',
+      '  number: 7',
+      '  commentId: 123',
+      '  body: Thanks, fixed!',
+      '',
+    ].join('\n'))
+    const actionReplyReviewComment = vi.fn(async () => {})
+    const provider = createMockProvider({
+      actionReplyReviewComment,
+      fetchItemSnapshot: vi.fn(async number => ({
+        number,
+        kind: 'pull' as const,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      })),
+    })
+    const result = await executePendingChanges({
+      config: createConfig(),
+      repo: 'owner/repo',
+      token: 'test-token',
+      provider,
+      executeFilePath,
+      apply: true,
+      nonInteractive: true,
+      continueOnError: false,
+    })
+    expect(actionReplyReviewComment).toHaveBeenCalledWith(7, 123, 'Thanks, fixed!')
+    expect(result.applied).toBe(1)
+    await cleanupTempFile(executeFilePath)
+  })
 })
 
 function createMockProvider(overrides: Partial<RepositoryProvider> = {}): RepositoryProvider {
@@ -912,6 +943,7 @@ function createMockProvider(overrides: Partial<RepositoryProvider> = {}): Reposi
     actionApprove: vi.fn(async () => {}),
     actionRequestChanges: vi.fn(async () => {}),
     actionReviewComment: vi.fn(async () => {}),
+    actionReplyReviewComment: vi.fn(async () => {}),
     actionMerge: vi.fn(async () => {}),
     actionEnqueueMerge: vi.fn(async () => {}),
     actionAddReaction: vi.fn(async () => {}),

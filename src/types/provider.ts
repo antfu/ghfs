@@ -341,6 +341,7 @@ export interface RepositoryProvider {
   actionApprove: (number: number, body?: string) => Promise<void>
   actionRequestChanges: (number: number, body: string) => Promise<void>
   actionReviewComment: (number: number, body: string) => Promise<void>
+  actionReplyReviewComment: (number: number, commentId: number, body: string) => Promise<void>
   actionMerge: (number: number, options: MergeOptions) => Promise<void>
   actionEnqueueMerge: (number: number) => Promise<void>
   actionAddReaction: (number: number, reaction: ReactionContent, target: ReactionTarget) => Promise<void>

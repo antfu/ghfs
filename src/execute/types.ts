@@ -123,6 +123,12 @@ export interface PendingReviewOp extends PendingOpBase {
   body?: string
 }
 
+export interface PendingReviewReplyOp extends PendingOpBase {
+  action: 'reply-review-comment'
+  commentId: number
+  body: string
+}
+
 export type MergeMethod = 'squash' | 'merge' | 'rebase'
 
 export interface PendingMergeOp extends PendingOpBase {
@@ -146,6 +152,7 @@ export type PendingOp
     | PendingLockOp
     | PendingReviewersOp
     | PendingReviewOp
+    | PendingReviewReplyOp
     | PendingMergeOp
     | PendingReactionOp
     | PendingRepoLabelOp
@@ -164,11 +171,12 @@ export const PR_ONLY_ACTIONS: ActionName[] = [
   'approve',
   'request-changes',
   'review-comment',
+  'reply-review-comment',
   'merge',
   'enqueue-merge',
 ]
 
-export const ACTIONS_WITH_BODY: ActionName[] = ['set-body', 'add-comment', 'close-with-comment', 'approve', 'request-changes', 'review-comment']
+export const ACTIONS_WITH_BODY: ActionName[] = ['set-body', 'add-comment', 'close-with-comment', 'approve', 'request-changes', 'review-comment', 'reply-review-comment']
 export const ACTIONS_WITH_LABELS: ActionName[] = ['add-labels', 'remove-labels', 'set-labels']
 export const ACTIONS_WITH_ASSIGNEES: ActionName[] = ['add-assignees', 'remove-assignees', 'set-assignees']
 export const ACTIONS_WITH_REVIEWERS: ActionName[] = ['request-reviewers', 'remove-reviewers']

@@ -100,6 +100,7 @@ export function createGitHubProvider(options: CreateGitHubProviderOptions): Repo
     actionApprove: (number, body) => actionSubmitReview(octokit, owner, repo, number, 'APPROVE', body, bumpRequestCount),
     actionRequestChanges: (number, body) => actionSubmitReview(octokit, owner, repo, number, 'REQUEST_CHANGES', body, bumpRequestCount),
     actionReviewComment: (number, body) => actionSubmitReview(octokit, owner, repo, number, 'COMMENT', body, bumpRequestCount),
+    actionReplyReviewComment: (number, commentId, body) => actionReplyReviewComment(octokit, owner, repo, number, commentId, body, bumpRequestCount),
     actionMerge: (number, mergeOptions) => actionMerge(octokit, owner, repo, number, mergeOptions, bumpRequestCount),
     actionEnqueueMerge: number => actionEnqueueMerge(octokit, owner, repo, number, bumpRequestCount),
     actionAddReaction: (number, reaction, target) =>
@@ -950,6 +951,25 @@ async function actionConvertToDraft(
     owner,
     repo,
     pull_number: number,
+  })
+}
+
+async function actionReplyReviewComment(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  pullNumber: number,
+  commentId: number,
+  body: string,
+  bumpRequestCount: BumpRequestCount,
+): Promise<void> {
+  bumpRequestCount()
+  await octokit.rest.pulls.createReplyForReviewComment({
+    owner,
+    repo,
+    pull_number: pullNumber,
+    comment_id: commentId,
+    body,
   })
 }
 

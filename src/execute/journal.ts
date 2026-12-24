@@ -164,7 +164,7 @@ async function detectOperationApplied(
     return 'unknown'
   }
 
-  if (op.action === 'approve' || op.action === 'request-changes' || op.action === 'review-comment' || op.action === 'merge' || op.action === 'enqueue-merge' || op.action === 'add-reaction' || op.action === 'remove-reaction')
+  if (op.action === 'approve' || op.action === 'request-changes' || op.action === 'review-comment' || op.action === 'merge' || op.action === 'enqueue-merge' || op.action === 'add-reaction' || op.action === 'remove-reaction' || op.action === 'reply-review-comment')
     return 'unknown'
 
   const snapshot = await provider.fetchItemSnapshot(op.number)
