@@ -27,6 +27,7 @@ import UiIconButton from '../ui/IconButton.vue'
 import UiKbd from '../ui/Kbd.vue'
 import UiWithCommand from '../ui/WithCommand.vue'
 import PanelForceSyncDialog from './ForceSyncDialog.vue'
+import QueueExecutePlanDialog from '../queue/ExecutePlanDialog.vue'
 
 const props = withDefaults(defineProps<{
   mode?: 'project' | 'hub'
@@ -42,7 +43,7 @@ const hub = useHubState()
 const hubUi = useHubUiState()
 const router = useRouter()
 const route = useRoute()
-const { upCount } = useQueue()
+const { upCount, executableCount, unexecutableCount } = useQueue()
 const { totalCount: hubQueueTotal } = useHubQueue()
 const cards = useCardsMode()
 const { offline } = useOnlineState()
@@ -82,7 +83,17 @@ async function openProjectFolder() {
     state.setError(`Open folder failed: ${(error as Error).message}`)
   }
 }
-const queueBadge = computed(() => (props.mode === 'hub' ? hubQueueTotal.value : upCount.value))
+const queueBadge = computed(() => (props.mode === 'hub' ? hubQueueTotal.value : executableCount.value))
+const queueBlockedBadge = computed(() => (props.mode === 'hub' ? 0 : unexecutableCount.value))
+const queueTooltip = computed(() => {
+  if (props.mode === 'hub')
+    return 'Quick view queue'
+  if (upCount.value === 0)
+    return 'Queue'
+  if (unexecutableCount.value === 0)
+    return `Queue — ${executableCount.value} executable`
+  return `Queue — ${executableCount.value} executable, ${unexecutableCount.value} unexecutable`
+})
 const showHubBack = computed(() => isHubMode.value && props.mode === 'project')
 const onRecentPage = computed(() => route.path === '/recent')
 const onTodoPage = computed(() => route.path === '/todo')
@@ -393,7 +404,7 @@ const overflowActions = computed<OverflowAction[]>(() => {
     <UiWithCommand v-if="mode === 'project' && !compactActions" v-slot="{ execute, disabled }" command="action.queue" placement="badge">
       <UiIconButton
         icon="i-octicon-list-unordered-16"
-        tooltip="Queue"
+        :tooltip="queueTooltip"
         :active="state.queueOpen.value"
         data-testid="navbar-queue-toggle"
         :disabled="disabled"
@@ -405,6 +416,11 @@ const overflowActions = computed<OverflowAction[]>(() => {
             class="absolute -top-1 -right-1 badge-color-green !px-1 !py-0 font-mono tabular-nums text-[0.625rem] leading-none min-w-4 h-4 justify-center"
             data-testid="queue-badge"
           >{{ queueBadge }}</span>
+          <span
+            v-if="queueBlockedBadge > 0"
+            class="absolute -top-1 -left-1 badge-color-red !px-1 !py-0 font-mono tabular-nums text-[0.625rem] leading-none min-w-4 h-4 justify-center"
+            data-testid="queue-blocked-badge"
+          >{{ queueBlockedBadge }}</span>
         </template>
       </UiIconButton>
     </UiWithCommand>
@@ -507,6 +523,7 @@ const overflowActions = computed<OverflowAction[]>(() => {
     </DropdownMenuRoot>
 
     <PanelForceSyncDialog v-if="mode === 'project'" v-model:open="forceSyncDialogOpen" />
+    <QueueExecutePlanDialog v-if="mode === 'project'" />
   </header>
 </template>
 

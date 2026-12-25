@@ -16,6 +16,7 @@ import { useHubUiState, setProjectExcluded, syncAllProjects, syncProject } from 
 import { useLabelSuggestions } from './useLabelSuggestions'
 import { useOnlineState } from './useOnlineState'
 import { useQueue } from './useQueue'
+import { useQueueExecution } from './useQueueExecution'
 import { useRecentFiltered } from './useRecentFiltered'
 import { useRpc } from './useRpc'
 import { useUiState } from './useUiState'
@@ -81,6 +82,7 @@ export function createAppCommands(): Command[] {
   const { offline } = useOnlineState()
   const { filteredItems } = useFilteredItems()
   const { upCount } = useQueue()
+  const queueExecution = useQueueExecution()
   const palette = useCommandPalette()
   const cards = useCardsMode()
   const labelSuggestions = useLabelSuggestions()
@@ -201,7 +203,7 @@ export function createAppCommands(): Command[] {
     if (state.value.executing.value) return
     if (upCount.value === 0) return
     if (offline.value) return
-    state.value.askExecute()
+    void queueExecution.requestExecute(activeId.value)
   }
   function toggleQueue() {
     const isHub = hub.capabilities.value?.mode === 'hub'
@@ -242,10 +244,6 @@ export function createAppCommands(): Command[] {
     }
     if (ui.labelEditorOpen.value) {
       ui.labelEditorOpen.value = false
-      return
-    }
-    if (state.value.executeConfirmOpen.value) {
-      state.value.executeConfirmOpen.value = false
       return
     }
     if (hubUi.executeAllConfirmOpen.value) {

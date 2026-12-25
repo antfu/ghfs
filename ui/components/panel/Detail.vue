@@ -9,6 +9,7 @@ import { renderMarkdownInline } from '../../composables/useMarkdown'
 import { useLabelSuggestions } from '../../composables/useLabelSuggestions'
 import { useOnlineState } from '../../composables/useOnlineState'
 import { usePendingOps } from '../../composables/usePendingOps'
+import { useQueueExecution } from '../../composables/useQueueExecution'
 import { useRpc } from '../../composables/useRpc'
 import { useSeenHistory } from '../../composables/useSeenHistory'
 import { useSwrSync } from '../../composables/useSwrSync'
@@ -56,6 +57,7 @@ provideDetailScope({ projectId: effectiveProjectId.value })
 
 const state = useAppState(props.projectId)
 const rpc = useRpc()
+const execution = useQueueExecution()
 const ui = useUiState()
 const seenHistory = useSeenHistory()
 const { offline } = useOnlineState()
@@ -251,7 +253,9 @@ async function executeThisItem() {
   state.setError(null)
   state.setExecuting(true)
   try {
-    await rpc.$call('ghfs:execute-queue', effectiveProjectId.value ?? '__default__', { entryIds: ids, continueOnError: true })
+    const result = await execution.requestExecute(effectiveProjectId.value, ids)
+    if (!result)
+      state.setExecuting(false)
   }
   catch (error) {
     state.setError(`Execute failed: ${(error as Error).message}`)

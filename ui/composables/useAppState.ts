@@ -44,7 +44,6 @@ export interface ProjectAppState {
   executing: Ref<boolean>
   progress: Ref<ProgressState | null>
   queueOpen: Ref<boolean>
-  executeConfirmOpen: Ref<boolean>
   selectedNumber: Ref<number | null>
   lastError: Ref<string | null>
   filters: FilterState
@@ -73,7 +72,6 @@ function makeBucket(): AppStateBucket {
     executing: ref(false),
     progress: shallowRef<ProgressState | null>(null),
     queueOpen: ref(false),
-    executeConfirmOpen: ref(false),
     selectedNumber: ref<number | null>(null),
     lastError: ref<string | null>(null),
     filters: reactive<FilterState>({ kind: 'issue', search: '' }),
@@ -98,7 +96,6 @@ export function useAppState(projectId?: string | null) {
     executing: bucket.executing,
     progress: bucket.progress,
     queueOpen: bucket.queueOpen,
-    executeConfirmOpen: bucket.executeConfirmOpen,
     selectedNumber: bucket.selectedNumber,
     lastError: bucket.lastError,
     filters: bucket.filters,
@@ -141,10 +138,6 @@ export function useAppState(projectId?: string | null) {
     },
     closeQueue() {
       bucket.queueOpen.value = false
-    },
-    askExecute() {
-      bucket.queueOpen.value = true
-      bucket.executeConfirmOpen.value = true
     },
   }
 }
