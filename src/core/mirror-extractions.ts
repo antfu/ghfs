@@ -1,16 +1,17 @@
+import type { PendingOp } from '../execute/types'
 import type { SyncItemState } from '../types/sync-state'
 import { readFile } from 'node:fs/promises'
 import { hash } from 'ohash'
 import { join } from 'pathe'
 import { compressOps } from '../execute/compress'
 import { ensureExecuteArtifacts } from '../execute/schema'
+import { isRepoLabelOp } from '../execute/types'
 import { readAndValidateExecuteFileWithSource, writeExecuteFile } from '../execute/validate'
 import { MIRROR_COMMENTS_END, MIRROR_COMMENTS_START, MIRROR_DESCRIPTION_END, MIRROR_DESCRIPTION_START, renderIssueMarkdown } from '../sync/markdown'
 import { loadSyncState } from '../sync/state'
 import { writeFileEnsured } from '../utils/fs'
-import { mergeMirrorFields, mirrorFieldsFromItem, parseMirrorFrontmatter } from '../utils/mirror-fields'
+import { mergeMirrorFields, mirrorFieldsFromItem, parseMirrorFrontmatter, rewriteMirrorFrontmatter } from '../utils/mirror-fields'
 import { normalizeReactions } from '../utils/reactions'
-import { createOperationBaseline } from './operation-baseline'
 import { withProjectWriter } from './project-writer'
 
 export interface MirrorSections {
@@ -246,12 +247,10 @@ export async function confirmMirrorExtraction(options: {
       action: candidate.action,
       number: candidate.number,
       body: candidate.body,
-      ifUnchangedSince: tracked.data.item.updatedAt,
     } as const
-    const baseline = createOperationBaseline(queuedOp, syncState)
     const next = compressOps([
       ...current.ops,
-      baseline ? { ...queuedOp, baseline } : queuedOp,
+      queuedOp,
     ])
     await writeExecuteFile(executeFilePath, next)
 
@@ -262,4 +261,96 @@ export async function confirmMirrorExtraction(options: {
       : replaceBetween(markdown, MIRROR_COMMENTS_START, MIRROR_COMMENTS_END, tracked.mirrorBaseline.comments)
     await writeFileEnsured(markdownPath, restored)
   })
+}
+
+export async function discardMirrorExtraction(options: {
+  storageDirAbsolute: string
+  candidate: MirrorExtractionCandidate
+}): Promise<void> {
+  const { storageDirAbsolute, candidate } = options
+  await withProjectWriter(storageDirAbsolute, async () => {
+    const syncState = await loadSyncState(storageDirAbsolute)
+    const tracked = syncState.items[String(candidate.number)]
+    if (!tracked)
+      throw new Error(`No tracked item #${candidate.number} for mirror extraction`)
+    const markdownPath = join(storageDirAbsolute, tracked.filePath)
+    const markdown = await readFile(markdownPath, 'utf8')
+    const analysis = analyzeMirrorEdits({
+      number: candidate.number,
+      markdown,
+      baseline: tracked.mirrorBaseline,
+    })
+    if (!analysis.candidates.some(item => item.id === candidate.id))
+      throw new Error(`Mirror extraction candidate is no longer valid: ${candidate.id}`)
+    if (!tracked.mirrorBaseline)
+      throw new Error('Cannot restore mirror section without a baseline')
+    const restored = candidate.action === 'set-body'
+      ? replaceBetween(markdown, MIRROR_DESCRIPTION_START, MIRROR_DESCRIPTION_END, tracked.mirrorBaseline.description)
+      : replaceBetween(markdown, MIRROR_COMMENTS_START, MIRROR_COMMENTS_END, tracked.mirrorBaseline.comments)
+    await writeFileEnsured(markdownPath, restored)
+  })
+}
+
+/**
+ * Discard a mirror-sourced operation by restoring the markdown it came from
+ * back to the tracked remote state for that field / section.
+ */
+export async function restoreMirrorMarkdownForOp(options: {
+  storageDirAbsolute: string
+  op: PendingOp
+}): Promise<boolean> {
+  const { storageDirAbsolute, op } = options
+  if (isRepoLabelOp(op))
+    return false
+  const syncState = await loadSyncState(storageDirAbsolute)
+  const tracked = syncState.items[String(op.number)]
+  if (!tracked)
+    return false
+  const markdownPath = join(storageDirAbsolute, tracked.filePath)
+  const raw = await readFile(markdownPath, 'utf8')
+
+  if (op.action === 'set-body' || op.action === 'add-comment') {
+    const baseline = tracked.mirrorBaseline
+    if (!baseline)
+      return false
+    const restored = op.action === 'set-body'
+      ? replaceBetween(raw, MIRROR_DESCRIPTION_START, MIRROR_DESCRIPTION_END, baseline.description)
+      : replaceBetween(raw, MIRROR_COMMENTS_START, MIRROR_COMMENTS_END, baseline.comments)
+    await writeFileEnsured(markdownPath, restored)
+    return true
+  }
+
+  const item = tracked.data.item
+  const updates: Record<string, unknown> = {}
+  switch (op.action) {
+    case 'set-title':
+      updates.title = item.title
+      break
+    case 'close':
+    case 'reopen':
+      updates.state = item.state
+      break
+    case 'add-labels':
+    case 'remove-labels':
+    case 'set-labels':
+      updates.labels = [...item.labels]
+      updates.tags = undefined
+      break
+    case 'add-assignees':
+    case 'remove-assignees':
+    case 'set-assignees':
+      updates.assignees = [...item.assignees]
+      break
+    case 'set-milestone':
+    case 'clear-milestone':
+      updates.milestone = item.milestone
+      break
+    default:
+      return false
+  }
+  const next = rewriteMirrorFrontmatter(raw, updates)
+  if (!next)
+    return false
+  await writeFileEnsured(markdownPath, next)
+  return true
 }

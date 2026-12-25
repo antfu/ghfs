@@ -1,7 +1,8 @@
 import type { PendingOp } from '../execute/types'
 import type { OperationLocation } from './operations'
 import { describe, expect, it } from 'vitest'
-import { findSourceConflicts, mergeSourcedOperations, operationSignature } from './operations'
+import { mergeSourcedOperations, operationSignature } from './operations'
+import { findSourceConflicts } from './source-conflicts'
 
 function loc(source: OperationLocation['source'], index: number): OperationLocation {
   return { source, index }
@@ -10,14 +11,14 @@ function loc(source: OperationLocation['source'], index: number): OperationLocat
 describe('mergeSourcedOperations', () => {
   it('dedupes identical operations across sources and keeps all locations', () => {
     const merged = mergeSourcedOperations([
-      { op: { action: 'close', number: 1, ifUnchangedSince: '2026-01-02T00:00:00.000Z' }, location: loc('execute.yml', 0) },
+      { op: { action: 'close', number: 1 }, location: loc('execute.yml', 0) },
       { op: { action: 'set-title', number: 1, title: 'New' }, location: loc('execute.yml', 1) },
-      { op: { action: 'close', number: 1, ifUnchangedSince: '2026-01-01T00:00:00.000Z' }, location: { ...loc('mirror', 0), filePath: 'issues/00001-x.md' } },
+      { op: { action: 'close', number: 1 }, location: { ...loc('mirror', 0), filePath: 'issues/00001-x.md' } },
       { op: { action: 'close', number: 1 }, location: loc('execute.md', 0) },
     ])
 
     expect(merged).toHaveLength(2)
-    expect(merged[0].op).toMatchObject({ action: 'close', number: 1, ifUnchangedSince: '2026-01-01T00:00:00.000Z' })
+    expect(merged[0].op).toMatchObject({ action: 'close', number: 1 })
     expect(merged[0].primary).toEqual(loc('execute.yml', 0))
     expect(merged[0].locations).toEqual([
       loc('execute.yml', 0),

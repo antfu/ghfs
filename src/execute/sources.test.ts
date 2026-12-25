@@ -123,6 +123,45 @@ describe('loadExecuteSources', () => {
     expect(rewritten).not.toContain('action: add-labels')
   })
 
+  it('compresses each source before merging and flags cross-source conflicts', async () => {
+    const dir = await createTempDir()
+    await writeFile(join(dir, 'execute.yml'), [
+      '- action: set-title',
+      '  number: 1',
+      '  title: A',
+      '- action: set-title',
+      '  number: 1',
+      '  title: B',
+      '',
+    ].join('\n'), 'utf8')
+    await writeFile(join(dir, 'execute.md'), 'set-title #1 "C"\n', 'utf8')
+    await saveSyncState(dir, createSyncState())
+    await mkdir(join(dir, 'issues'), { recursive: true })
+    await writeFile(join(dir, 'issues', '00001-issue.md'), [
+      '---',
+      'title: "Old title"',
+      'state: open',
+      'labels: ["bug"]',
+      'assignees: []',
+      'milestone: null',
+      '---',
+      '',
+    ].join('\n'), 'utf8')
+
+    const loaded = await loadExecuteSources(join(dir, 'execute.yml'))
+    expect(loaded.ops).toEqual([
+      { action: 'set-title', number: 1, title: 'B' },
+      { action: 'set-title', number: 1, title: 'C' },
+    ])
+    expect(loaded.conflictGroups).toHaveLength(1)
+    expect(loaded.conflictGroups?.[0]?.alternatives.map(alt => alt.source)).toEqual(['execute.yml', 'execute.md'])
+    expect(loaded.conflicts?.size).toBe(2)
+
+    await loaded.writeRemaining(new Set([1]))
+    expect(await readFile(join(dir, 'execute.yml'), 'utf8')).not.toContain('action: set-title')
+    expect(await readFile(join(dir, 'execute.md'), 'utf8')).toContain('set-title #1 "C"')
+  })
+
   it('loads mirror actions from markdown frontmatter differences', async () => {
     const dir = await createTempDir()
     await writeFile(join(dir, 'execute.yml'), '[]\n', 'utf8')
@@ -150,30 +189,25 @@ describe('loadExecuteSources', () => {
         action: 'set-title',
         number: 1,
         title: 'New title',
-        ifUnchangedSince: '2026-01-01T00:00:00.000Z',
-      },
-      {
-        action: 'close',
-        number: 1,
-        ifUnchangedSince: '2026-01-01T00:00:00.000Z',
       },
       {
         action: 'set-labels',
         number: 1,
         labels: ['enhancement'],
-        ifUnchangedSince: '2026-01-01T00:00:00.000Z',
       },
       {
         action: 'set-assignees',
         number: 1,
         assignees: ['alice'],
-        ifUnchangedSince: '2026-01-01T00:00:00.000Z',
       },
       {
         action: 'set-milestone',
         number: 1,
         milestone: 'v2',
-        ifUnchangedSince: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        action: 'close',
+        number: 1,
       },
     ])
   })

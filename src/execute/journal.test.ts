@@ -43,7 +43,7 @@ function createProvider(overrides: Partial<RepositoryProvider> = {}): Repository
 describe('execution journal', () => {
   it('keys operations by content without volatile metadata', () => {
     const a: PendingOp = { action: 'close', number: 1 }
-    const b: PendingOp = { action: 'close', number: 1, ifUnchangedSince: '2026-01-01T00:00:00.000Z' }
+    const b: PendingOp = { action: 'close', number: 1, origin: { kind: 'ai', model: 'm', confidence: {} } }
     expect(journalOperationKey(a)).toBe(journalOperationKey(b))
   })
 
@@ -123,5 +123,37 @@ describe('execution journal', () => {
     })
     const result = await reconcileExecutionJournal(dir, provider)
     expect(result.appliedKeys.has(key)).toBe(true)
+  })
+
+  it('finishes the close step of a partially applied close-with-comment without repeating the comment', async () => {
+    const dir = await createDir()
+    const op: PendingOp = { action: 'close-with-comment', number: 1, body: 'done' }
+    const key = await recordOperationStatus(dir, op, 'applying', { runId: 'run-1' })
+    const actionClose = vi.fn(async () => {})
+    const provider = createProvider({
+      actionClose,
+      fetchComments: vi.fn(async () => [{
+        id: 12,
+        body: 'done',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        author: 'me',
+      }]),
+      fetchItemSnapshot: vi.fn(async () => ({
+        number: 1,
+        kind: 'issue' as const,
+        updatedAt: '2026-01-02T00:00:00.000Z',
+        title: 'Title',
+        state: 'open' as const,
+        labels: [],
+        assignees: [],
+        milestone: null,
+      })),
+    })
+    const result = await reconcileExecutionJournal(dir, provider)
+    expect(actionClose).toHaveBeenCalledWith(1)
+    expect(result.appliedKeys.has(key)).toBe(true)
+    const journal = await loadExecutionJournal(dir)
+    expect(journal.entries[key]?.status).toBe('remote-applied-local-pending')
   })
 })

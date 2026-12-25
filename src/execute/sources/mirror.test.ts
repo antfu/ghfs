@@ -38,18 +38,15 @@ describe('loadMirrorSource', () => {
       {
         action: 'reopen',
         number: 1,
-        ifUnchangedSince: '2026-01-01T00:00:00.000Z',
       },
       {
         action: 'remove-labels',
         number: 1,
         labels: ['bug'],
-        ifUnchangedSince: '2026-01-01T00:00:00.000Z',
       },
       {
         action: 'clear-milestone',
         number: 1,
-        ifUnchangedSince: '2026-01-01T00:00:00.000Z',
       },
     ])
   })
@@ -78,7 +75,6 @@ describe('loadMirrorSource', () => {
         action: 'add-labels',
         number: 1,
         labels: ['enhancement'],
-        ifUnchangedSince: '2026-01-01T00:00:00.000Z',
       },
     ])
   })
@@ -107,7 +103,6 @@ describe('loadMirrorSource', () => {
         action: 'set-labels',
         number: 1,
         labels: ['enhancement'],
-        ifUnchangedSince: '2026-01-01T00:00:00.000Z',
       },
     ])
   })

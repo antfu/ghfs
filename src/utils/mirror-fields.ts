@@ -1,5 +1,5 @@
 import type { IssueState } from '../types'
-import { parse } from 'yaml'
+import { parse, stringify } from 'yaml'
 
 export interface MirrorFields {
   title: string
@@ -63,6 +63,46 @@ export function parseMirrorFrontmatter(raw: string): MirrorFields | undefined {
 export function readMirrorMarkdownTimestamp(raw: string): string | undefined {
   const data = parseFrontmatterRecord(raw)
   return typeof data?.last_synced_at === 'string' ? data.last_synced_at : undefined
+}
+
+/**
+ * Rewrite only the given top-level YAML frontmatter fields, keeping the rest of
+ * the frontmatter text (comments, field order, untouched fields) intact.
+ * A value of `undefined` removes the field.
+ */
+export function rewriteMirrorFrontmatter(
+  raw: string,
+  updates: Record<string, unknown>,
+): string | undefined {
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  if (!match)
+    return undefined
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n'
+  const lines = match[1].split(/\r?\n/)
+
+  for (const [key, value] of Object.entries(updates)) {
+    const fieldStart = lines.findIndex(line => line.startsWith(`${key}:`))
+    const rendered = value === undefined
+      ? []
+      : stringify({ [key]: value }).trimEnd().split(/\r?\n/)
+    if (fieldStart >= 0) {
+      let fieldEnd = fieldStart + 1
+      while (fieldEnd < lines.length) {
+        const next = lines[fieldEnd]!
+        if (next.startsWith(' ') || next.startsWith('\t') || next.startsWith('- '))
+          fieldEnd += 1
+        else
+          break
+      }
+      lines.splice(fieldStart, fieldEnd - fieldStart, ...rendered)
+    }
+    else if (rendered.length > 0) {
+      lines.push(...rendered)
+    }
+  }
+
+  const content = lines.join(eol).trimEnd()
+  return `---${eol}${content}${eol}---${eol}${raw.slice(match[0].length)}`
 }
 
 export function mirrorFieldsFromItem(item: {

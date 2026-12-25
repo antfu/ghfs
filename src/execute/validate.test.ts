@@ -40,18 +40,6 @@ describe('validateExecuteRules', () => {
     expect(validateExecuteRules(execute)).toContain('[0]: close-with-comment requires body')
   })
 
-  it('fails for invalid datetime in ifUnchangedSince', () => {
-    const execute: PendingFile = [
-      {
-        number: 1,
-        action: 'close',
-        ifUnchangedSince: 'not-a-date',
-      },
-    ]
-
-    expect(validateExecuteRules(execute)).toContain('[0]: ifUnchangedSince must be a valid datetime')
-  })
-
   it('fails for non-positive issue number', () => {
     const execute: PendingFile = [
       {

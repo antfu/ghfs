@@ -18,10 +18,6 @@ export const executeSchema = {
         type: 'string',
         enum: [...ACTION_INPUTS],
       },
-      ifUnchangedSince: {
-        type: 'string',
-        format: 'date-time',
-      },
       origin: {
         type: 'object',
         required: ['kind', 'model', 'confidence'],

@@ -1,94 +1,84 @@
+import type { ExecutionJournalEntry, ExecutionJournalStatus, OperationStep, QueueJournal } from '../core/queue-state'
 import type { RepositoryProvider } from '../types/provider'
 import type { PendingOp } from './types'
-import { readFile } from 'node:fs/promises'
-import { hash } from 'ohash'
-import { join } from 'pathe'
-import { EXECUTION_JOURNAL_FILE_NAME } from '../constants'
 import { operationSignature } from '../core/operations'
-import { withProjectWriter } from '../core/project-writer'
-import { writeFileEnsured } from '../utils/fs'
-
+import { loadQueueState, mutateQueueState } from '../core/queue-state'
 import { isRepoLabelOp } from './types'
 
 const COMMENT_CLOCK_SKEW_MS = 5 * 60 * 1000
 
-export type ExecutionJournalStatus
-  = | 'pending'
-    | 'applying'
-    | 'remote-applied-local-pending'
-    | 'applied'
-    | 'failed'
-    | 'conflict'
-    | 'needs-confirmation'
-    | 'needs-review'
+export type { ExecutionJournalEntry, ExecutionJournalStatus, OperationStep }
 
-export interface ExecutionJournalEntry {
-  key: string
-  op: PendingOp
-  status: ExecutionJournalStatus
-  runId?: string
-  message?: string
-  startedAt: string
-  updatedAt: string
-}
-
-export interface ExecutionJournal {
-  version: 1
-  entries: Record<string, ExecutionJournalEntry>
-}
+export interface ExecutionJournal extends QueueJournal {}
 
 export interface ReconcileJournalResult {
   appliedKeys: Set<string>
   needsReview: Map<string, string>
 }
 
-export function getExecutionJournalPath(storageDirAbsolute: string): string {
-  return join(storageDirAbsolute, EXECUTION_JOURNAL_FILE_NAME)
-}
-
+/** Journal and snapshots share the operation signature as their key. */
 export function journalOperationKey(op: PendingOp): string {
-  return hash(operationSignature(op))
+  return operationSignature(op)
 }
 
 export async function loadExecutionJournal(storageDirAbsolute: string): Promise<ExecutionJournal> {
-  try {
-    const raw = await readFile(getExecutionJournalPath(storageDirAbsolute), 'utf8')
-    const parsed = JSON.parse(raw) as Partial<ExecutionJournal>
-    if (parsed.version !== 1 || !parsed.entries || typeof parsed.entries !== 'object')
-      return { version: 1, entries: {} }
-    return { version: 1, entries: parsed.entries }
-  }
-  catch {
-    return { version: 1, entries: {} }
-  }
-}
-
-export async function saveExecutionJournal(storageDirAbsolute: string, journal: ExecutionJournal): Promise<void> {
-  await writeFileEnsured(getExecutionJournalPath(storageDirAbsolute), `${JSON.stringify(journal, null, 2)}\n`)
+  const state = await loadQueueState(storageDirAbsolute)
+  return { version: 1, entries: state.journal }
 }
 
 export async function recordOperationStatus(
   storageDirAbsolute: string,
   op: PendingOp,
   status: ExecutionJournalStatus,
-  options: { runId?: string, message?: string } = {},
+  options: { runId?: string, message?: string, steps?: OperationStep[] } = {},
 ): Promise<string> {
-  return withProjectWriter(storageDirAbsolute, async () => {
-    const journal = await loadExecutionJournal(storageDirAbsolute)
-    const key = journalOperationKey(op)
+  const key = journalOperationKey(op)
+  await mutateQueueState(storageDirAbsolute, (state) => {
     const now = new Date().toISOString()
-    const existing = journal.entries[key]
-    journal.entries[key] = {
+    const existing = state.journal[key]
+    state.journal[key] = {
       key,
       op,
       status,
       startedAt: status === 'applying' ? now : existing?.startedAt ?? now,
       updatedAt: now,
       ...(options.runId ?? existing?.runId ? { runId: options.runId ?? existing?.runId } : {}),
-      ...(options.message !== undefined ? { message: options.message } : existing?.message ? { message: existing.message } : {}),
+      ...(options.message !== undefined ? { message: options.message } : {}),
+      ...(options.steps !== undefined
+        ? { steps: options.steps }
+        : existing?.steps ? { steps: existing.steps } : {}),
     }
-    await saveExecutionJournal(storageDirAbsolute, journal)
-    return key
+  })
+  return key
+}
+
+export async function loadOperationJournalEntry(
+  storageDirAbsolute: string,
+  op: PendingOp,
+): Promise<ExecutionJournalEntry | undefined> {
+  const journal = await loadExecutionJournal(storageDirAbsolute)
+  return journal.entries[journalOperationKey(op)]
+}
+
+export async function updateOperationSteps(
+  storageDirAbsolute: string,
+  op: PendingOp,
+  steps: OperationStep[],
+  options: { status?: ExecutionJournalStatus, message?: string, runId?: string } = {},
+): Promise<void> {
+  const key = journalOperationKey(op)
+  await mutateQueueState(storageDirAbsolute, (state) => {
+    const existing = state.journal[key]
+    if (!existing)
+      return
+    existing.steps = steps
+    existing.updatedAt = new Date().toISOString()
+    if (options.status)
+      existing.status = options.status
+    if (options.message !== undefined)
+      existing.message = options.message
+    if (options.runId)
+      existing.runId = options.runId
   })
 }
 
@@ -96,13 +86,11 @@ export async function reconcileExecutionJournal(
   storageDirAbsolute: string,
   provider: RepositoryProvider,
 ): Promise<ReconcileJournalResult> {
-  return withProjectWriter(storageDirAbsolute, async () => {
-    const journal = await loadExecutionJournal(storageDirAbsolute)
+  return mutateQueueState(storageDirAbsolute, async (state) => {
     const appliedKeys = new Set<string>()
     const needsReview = new Map<string, string>()
-    let changed = false
 
-    for (const entry of Object.values(journal.entries)) {
+    for (const entry of Object.values(state.journal)) {
       if (entry.status === 'remote-applied-local-pending') {
         appliedKeys.add(entry.key)
         continue
@@ -111,11 +99,27 @@ export async function reconcileExecutionJournal(
         continue
 
       const determination = await detectOperationApplied(provider, entry.op, entry.startedAt)
-      changed = true
       if (determination === 'applied') {
         entry.status = 'remote-applied-local-pending'
         entry.updatedAt = new Date().toISOString()
         appliedKeys.add(entry.key)
+      }
+      else if (determination === 'partial') {
+        // Compound actions: the comment landed before the crash; finish the remaining remote step
+        // instead of repeating the non-idempotent part.
+        try {
+          if (entry.op.action === 'close-with-comment')
+            await provider.actionClose(entry.op.number)
+          entry.status = 'remote-applied-local-pending'
+          entry.updatedAt = new Date().toISOString()
+          appliedKeys.add(entry.key)
+        }
+        catch (error) {
+          entry.status = 'needs-review'
+          entry.message = `Remote state could not be reconciled after an interrupted attempt: ${(error as Error).message}`
+          entry.updatedAt = new Date().toISOString()
+          needsReview.set(entry.key, entry.message)
+        }
       }
       else if (determination === 'not-applied') {
         entry.status = 'pending'
@@ -129,13 +133,11 @@ export async function reconcileExecutionJournal(
       }
     }
 
-    for (const entry of Object.values(journal.entries)) {
+    for (const entry of Object.values(state.journal)) {
       if (entry.status === 'needs-review' && entry.message)
         needsReview.set(entry.key, entry.message)
     }
 
-    if (changed)
-      await saveExecutionJournal(storageDirAbsolute, journal)
     return { appliedKeys, needsReview }
   })
 }
@@ -144,7 +146,7 @@ async function detectOperationApplied(
   provider: RepositoryProvider,
   op: PendingOp,
   startedAt: string,
-): Promise<'applied' | 'not-applied' | 'unknown'> {
+): Promise<'applied' | 'partial' | 'not-applied' | 'unknown'> {
   if (isRepoLabelOp(op))
     return 'unknown'
 
@@ -162,7 +164,9 @@ async function detectOperationApplied(
     const hasComment = comments.some(comment => commentMatches(comment, op.body, startedAt))
     if (hasComment && snapshot.state === 'closed')
       return 'applied'
-    if (!hasComment && snapshot.state === 'open')
+    if (hasComment && snapshot.state === 'open')
+      return 'partial'
+    if (!hasComment)
       return 'not-applied'
     return 'unknown'
   }
@@ -229,3 +233,5 @@ function commentMatches(comment: { body: string | null, createdAt: string }, bod
     return true
   return created >= started - COMMENT_CLOCK_SKEW_MS
 }
+
+export type { ExecutionJournal as QueueJournalEntryList }

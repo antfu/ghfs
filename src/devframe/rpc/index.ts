@@ -5,6 +5,7 @@ import { checkRemote } from './check-remote'
 import { clearQueue } from './clear-queue'
 import { confirmMirrorExtraction } from './confirm-mirror-extraction'
 import { credentials, setCredentials } from './credentials'
+import { discardMirrorExtraction } from './discard-mirror-extraction'
 import { executeQueue } from './execute-queue'
 import { findDuplicates } from './find-duplicates'
 import { forceSync } from './force-sync'
@@ -28,14 +29,17 @@ import { hubSetSettings } from './hub-set-settings'
 import { hubSettings } from './hub-settings'
 import { hubTodos } from './hub-todos'
 import { initialPayload } from './initial-payload'
+import { keepQueueOp } from './keep-queue-op'
 import { listProjects } from './list-projects'
 import { openFolder } from './open-folder'
 import { openInEditor } from './open-in-editor'
+import { planQueue } from './plan-queue'
 import { projectActivity } from './project-activity'
 import { queueState } from './queue-state'
 import { removeQueueOp } from './remove-queue-op'
 import { repoMeta } from './repo-meta'
 import { repoTemplates, setRepoTemplates } from './repo-templates'
+import { resolveSourceConflict } from './resolve-source-conflict'
 import { saveUiState } from './save-ui-state'
 import { suggestLabels } from './suggest-labels'
 import { syncState } from './sync-state'
@@ -51,6 +55,7 @@ export const rpcFunctions = [
   initialPayload,
   syncState,
   queueState,
+  planQueue,
   repoMeta,
   triggerSync,
   forceSync,
@@ -58,8 +63,11 @@ export const rpcFunctions = [
   addQueueOp,
   updateQueueOp,
   removeQueueOp,
+  keepQueueOp,
+  resolveSourceConflict,
   clearQueue,
   confirmMirrorExtraction,
+  discardMirrorExtraction,
   suggestLabels,
   findDuplicates,
   checkRemote,

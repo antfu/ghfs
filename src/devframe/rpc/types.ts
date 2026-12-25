@@ -210,6 +210,7 @@ export interface GhfsServerFunctions {
   'ghfs:initial-payload': (projectId: string) => Promise<ProjectInitialPayload>
   'ghfs:sync-state': (projectId: string) => Promise<SyncState>
   'ghfs:queue-state': (projectId: string) => Promise<QueueState>
+  'ghfs:plan-queue': (projectId: string, options?: { entryIds?: string[], online?: boolean }) => Promise<import('../../core/queue-plan').QueuePlan>
   'ghfs:repo-meta': (projectId: string) => Promise<RepoMeta>
   'ghfs:trigger-sync': (projectId: string, options: SyncTriggerOptions) => Promise<SyncSummary>
   'ghfs:force-sync': (projectId: string) => Promise<SyncSummary>
@@ -217,8 +218,11 @@ export interface GhfsServerFunctions {
   'ghfs:add-queue-op': (projectId: string, op: PendingOp) => Promise<QueueState>
   'ghfs:update-queue-op': (projectId: string, id: string, op: PendingOp) => Promise<QueueState>
   'ghfs:remove-queue-op': (projectId: string, id: string) => Promise<QueueState>
+  'ghfs:keep-queue-op': (projectId: string, id: string) => Promise<QueueState>
+  'ghfs:resolve-source-conflict': (projectId: string, groupId: string, choice: import('../../core/source-conflicts').SourceConflictChoice) => Promise<QueueState>
   'ghfs:clear-queue': (projectId: string) => Promise<QueueState>
   'ghfs:confirm-mirror-extraction': (projectId: string, candidate: import('../../core/mirror-extractions').MirrorExtractionCandidate) => Promise<QueueState>
+  'ghfs:discard-mirror-extraction': (projectId: string, candidate: import('../../core/mirror-extractions').MirrorExtractionCandidate) => Promise<QueueState>
   'ghfs:suggest-labels': (projectId: string, options: SuggestLabelsOptions) => Promise<LabelSuggestionRun>
   'ghfs:find-duplicates': (projectId: string) => Promise<DuplicateDetectionRun>
   'ghfs:check-remote': (projectId: string) => Promise<RemoteStatus>

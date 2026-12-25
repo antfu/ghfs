@@ -29,7 +29,6 @@ const aiOriginSchema = v.object({
 const executeOpSchema = v.looseObject({
   number: v.optional(v.number()),
   action: v.string(),
-  ifUnchangedSince: v.optional(v.string()),
   origin: v.optional(aiOriginSchema),
   title: v.optional(v.string()),
   body: v.optional(v.string()),
@@ -227,9 +226,6 @@ function validateOperationRules(key: string, op: PendingOp): string[] {
       break
   }
 
-  if (!isRepoLabelOp(op) && op.ifUnchangedSince && Number.isNaN(Date.parse(op.ifUnchangedSince)))
-    errors.push(`${key}: ifUnchangedSince must be a valid datetime`)
-
   return errors
 }
 
@@ -270,10 +266,14 @@ function normalizeActionInputs(pending: ExecuteInputFile): {
       continue
     }
 
-    normalized.push({
+    const next = {
       ...op,
       action,
-    } as PendingOp)
+    } as PendingOp & { baseline?: unknown, ifUnchangedSince?: unknown }
+    // Legacy guard metadata from the previous implementation; snapshots now live in .queue.json.
+    delete next.baseline
+    delete next.ifUnchangedSince
+    normalized.push(next)
   }
 
   return {

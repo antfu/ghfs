@@ -1,8 +1,19 @@
-import type { MergeMethod, OperationBaseline, PendingItemOp, PendingLabelsOp, PendingLockOp, PendingMergeOp, PendingOp, PendingOpAiOrigin, PendingReactionOp, PendingRepoLabelOp, PendingReviewOp, PendingUpdateLabelOp } from './types'
+import type { MergeMethod, PendingItemOp, PendingLabelsOp, PendingLockOp, PendingMergeOp, PendingOp, PendingOpAiOrigin, PendingReactionOp, PendingRepoLabelOp, PendingReviewOp, PendingUpdateLabelOp } from './types'
 import { isRepoLabelOp } from './types'
 
 type LockReason = PendingLockOp['reason']
 type ReviewKind = PendingReviewOp['action']
+
+export interface CompressedOp {
+  op: PendingOp
+  /** Indices of the input ops that contributed to this compressed op. */
+  origins: number[]
+}
+
+interface TrackedValue<T> {
+  value: T
+  origins: Set<number>
+}
 
 interface ReviewChange {
   action: ReviewKind
@@ -16,79 +27,105 @@ type MergeChange
 interface LabelChanges {
   /** When `mode === 'set'`, `set` is authoritative and add/remove are ignored. */
   mode: 'set' | 'delta'
-  set: string[]
-  add: string[]
-  remove: string[]
+  set: Array<TrackedValue<string>>
+  add: Array<TrackedValue<string>>
+  remove: Array<TrackedValue<string>>
+  /** Every label op origin in this item group; a `set-labels` supersedes all of them. */
+  allOrigins: Set<number>
   /** Model attribution for the labels that were suggested by AI; human edits keep it for the labels they didn't touch. */
   origin: PendingOpAiOrigin | null
 }
 
 interface AssigneeChanges {
   mode: 'set' | 'delta'
-  set: string[]
-  add: string[]
-  remove: string[]
+  set: Array<TrackedValue<string>>
+  add: Array<TrackedValue<string>>
+  remove: Array<TrackedValue<string>>
+  allOrigins: Set<number>
 }
 
 interface ReviewerChanges {
-  add: string[]
-  remove: string[]
+  add: Array<TrackedValue<string>>
+  remove: Array<TrackedValue<string>>
+}
+
+interface StateChange {
+  kind: 'close'
+  body?: string
+  /** Origins that contributed the bundled comment body (kept separate from pure close origins so demotion stays disjoint). */
+  bodyOrigins?: Set<number>
+  origins: Set<number>
 }
 
 interface ItemState {
-  title: string | null
-  body: string | null
-  /** null = no change, {kind:'close', body?} = close (optionally bundled), {kind:'reopen'} = reopen. */
-  stateChange: { kind: 'close', body?: string } | { kind: 'reopen' } | null
-  /** Standalone add-comment bodies, deduped and order-preserving. */
-  extraComments: string[]
+  title: TrackedValue<string> | null
+  titleOrigins: Set<number>
+  body: TrackedValue<string> | null
+  bodyOrigins: Set<number>
+  stateChange: StateChange | { kind: 'reopen', origins: Set<number> } | null
+  extraComments: Array<TrackedValue<string>>
   labels: LabelChanges
   assignees: AssigneeChanges
   reviewers: ReviewerChanges
-  milestone: { set: string | number } | 'clear' | null
-  lock: { lock: true, reason?: LockReason } | { lock: false } | null
-  draft: 'draft' | 'ready' | null
-  /** Standalone review-thread replies, deduped by target and body. */
-  reviewReplies: Array<{ commentId: number, body: string }>
-  /** Last-write-wins review submission for this PR. */
-  review: ReviewChange | null
-  /** Last-write-wins merge submission for this PR. */
-  merge: MergeChange | null
-  /** Earliest ifUnchangedSince across all ops in the group (most conservative). */
-  ifUnchangedSince: string | undefined
-  /** Earliest baseline snapshot across ops in the group. */
-  baseline: OperationBaseline | undefined
+  milestone: { value: { set: string | number } | 'clear', origins: Set<number> } | null
+  milestoneOrigins: Set<number>
+  lock: { value: { lock: true, reason?: LockReason } | { lock: false }, origins: Set<number> } | null
+  lockOrigins: Set<number>
+  draft: { value: 'draft' | 'ready', origins: Set<number> } | null
+  draftOrigins: Set<number>
+  reviewReplies: Array<TrackedValue<{ commentId: number, body: string }>>
+  review: (ReviewChange & { origins: Set<number> }) | null
+  reviewOrigins: Set<number>
+  merge: (MergeChange & { origins: Set<number> }) | null
+  mergeOrigins: Set<number>
 }
 
 function createEmptyState(): ItemState {
   return {
     title: null,
+    titleOrigins: new Set(),
     body: null,
+    bodyOrigins: new Set(),
     stateChange: null,
     extraComments: [],
-    labels: { mode: 'delta', set: [], add: [], remove: [], origin: null },
-    assignees: { mode: 'delta', set: [], add: [], remove: [] },
+    labels: { mode: 'delta', set: [], add: [], remove: [], allOrigins: new Set(), origin: null },
+    assignees: { mode: 'delta', set: [], add: [], remove: [], allOrigins: new Set() },
     reviewers: { add: [], remove: [] },
     milestone: null,
+    milestoneOrigins: new Set(),
     lock: null,
+    lockOrigins: new Set(),
     draft: null,
+    draftOrigins: new Set(),
     reviewReplies: [],
     review: null,
+    reviewOrigins: new Set(),
     merge: null,
-    ifUnchangedSince: undefined,
-    baseline: undefined,
+    mergeOrigins: new Set(),
   }
 }
 
-function addUnique(list: string[], value: string): void {
-  if (!list.includes(value))
-    list.push(value)
+function addOrigin(set: Set<number>, origin: number): void {
+  set.add(origin)
 }
 
-function removeFromList(list: string[], value: string): void {
-  const idx = list.indexOf(value)
-  if (idx >= 0)
-    list.splice(idx, 1)
+function addTrackedValue<T>(list: Array<TrackedValue<T>>, value: T, origin: number, same: (a: T, b: T) => boolean = Object.is): TrackedValue<T> {
+  const existing = list.find(item => same(item.value, value))
+  if (existing) {
+    existing.origins.add(origin)
+    return existing
+  }
+  const entry: TrackedValue<T> = { value, origins: new Set([origin]) }
+  list.push(entry)
+  return entry
+}
+
+function removeTrackedValue<T>(list: Array<TrackedValue<T>>, value: T): Array<TrackedValue<T>> {
+  return list.filter(item => item.value !== value)
+}
+
+function findTrackedValue<T>(list: Array<TrackedValue<T>>, value: T): TrackedValue<T> | undefined {
+  return list.find(item => item.value === value)
 }
 
 function mergeAiOrigin(current: PendingOpAiOrigin | null, next: PendingOpAiOrigin | undefined): PendingOpAiOrigin | null {
@@ -97,37 +134,18 @@ function mergeAiOrigin(current: PendingOpAiOrigin | null, next: PendingOpAiOrigi
   return { kind: 'ai', model: next.model, confidence: { ...current?.confidence, ...next.confidence } }
 }
 
-function mergeBaseline(current: OperationBaseline | undefined, next: OperationBaseline | undefined): OperationBaseline | undefined {
-  if (!next)
-    return current
-  if (!current)
-    return next
-  const currentTime = Date.parse(current.capturedAt)
-  const nextTime = Date.parse(next.capturedAt)
-  if (Number.isNaN(currentTime))
-    return next
-  if (Number.isNaN(nextTime))
-    return current
-  return nextTime < currentTime ? next : current
+function mergeOrigins(...sets: Array<Set<number> | undefined>): Set<number> {
+  const out = new Set<number>()
+  for (const set of sets) {
+    if (!set)
+      continue
+    for (const value of set)
+      out.add(value)
+  }
+  return out
 }
 
-function mergeIfUnchangedSince(current: string | undefined, next: string | undefined): string | undefined {
-  if (!next)
-    return current
-  if (!current)
-    return next
-  try {
-    return new Date(next).getTime() < new Date(current).getTime() ? next : current
-  }
-  catch {
-    return current
-  }
-}
-
-function applyOp(state: ItemState, op: PendingItemOp): void {
-  state.ifUnchangedSince = mergeIfUnchangedSince(state.ifUnchangedSince, op.ifUnchangedSince)
-  state.baseline = mergeBaseline(state.baseline, op.baseline)
-
+function applyOp(state: ItemState, op: PendingItemOp, origin: number): void {
   switch (op.action) {
     case 'close': {
       if (state.stateChange?.kind === 'reopen') {
@@ -135,8 +153,13 @@ function applyOp(state: ItemState, op: PendingItemOp): void {
         state.stateChange = null
         break
       }
-      const body = state.stateChange?.kind === 'close' ? state.stateChange.body : undefined
-      state.stateChange = body ? { kind: 'close', body } : { kind: 'close' }
+      const previous = state.stateChange?.kind === 'close' ? state.stateChange : undefined
+      const body = previous?.body
+      state.stateChange = {
+        kind: 'close',
+        ...(body ? { body, ...(previous?.bodyOrigins ? { bodyOrigins: previous.bodyOrigins } : {}) } : {}),
+        origins: mergeOrigins(previous?.origins, new Set([origin])),
+      }
       break
     }
     case 'reopen': {
@@ -145,156 +168,257 @@ function applyOp(state: ItemState, op: PendingItemOp): void {
         state.stateChange = null
         break
       }
-      state.stateChange = { kind: 'reopen' }
+      const previousOrigins = state.stateChange?.kind === 'reopen' ? state.stateChange.origins : undefined
+      state.stateChange = { kind: 'reopen', origins: mergeOrigins(previousOrigins, new Set([origin])) }
       break
     }
     case 'close-with-comment': {
       if (state.stateChange?.kind === 'reopen') {
         // reopen + close-with-comment → cancel state change but keep the comment
-        addUnique(state.extraComments, op.body)
+        addTrackedValue(state.extraComments, op.body, origin)
         state.stateChange = null
         break
       }
-      if (state.stateChange?.kind === 'close' && state.stateChange.body && state.stateChange.body !== op.body)
-        addUnique(state.extraComments, state.stateChange.body)
-      state.stateChange = { kind: 'close', body: op.body }
+      const previous = state.stateChange?.kind === 'close' ? state.stateChange : undefined
+      if (previous?.body && previous.body !== op.body) {
+        // Demote the previous body and move only its comment origins with it, so the
+        // compressed outputs have disjoint origin sets even when split across ops.
+        const demotedOrigins = previous.bodyOrigins ?? previous.origins
+        for (const previousOrigin of demotedOrigins)
+          addTrackedValue(state.extraComments, previous.body, previousOrigin)
+        const origins = new Set(previous.origins)
+        for (const previousOrigin of demotedOrigins)
+          origins.delete(previousOrigin)
+        origins.add(origin)
+        state.stateChange = {
+          kind: 'close',
+          body: op.body,
+          bodyOrigins: new Set([origin]),
+          origins,
+        }
+        break
+      }
+      if (previous?.body === op.body) {
+        const origins = new Set(previous.origins)
+        origins.add(origin)
+        const bodyOrigins = new Set(previous.bodyOrigins ?? [])
+        bodyOrigins.add(origin)
+        state.stateChange = {
+          kind: 'close',
+          body: op.body,
+          bodyOrigins,
+          origins,
+        }
+        break
+      }
+      const origins = previous ? new Set(previous.origins) : new Set<number>()
+      origins.add(origin)
+      state.stateChange = {
+        kind: 'close',
+        body: op.body,
+        bodyOrigins: new Set([origin]),
+        origins,
+      }
       break
     }
     case 'set-title':
-      state.title = op.title
+      addOrigin(state.titleOrigins, origin)
+      state.title = { value: op.title, origins: state.titleOrigins }
       break
     case 'set-body':
-      state.body = op.body
+      addOrigin(state.bodyOrigins, origin)
+      state.body = { value: op.body, origins: state.bodyOrigins }
       break
     case 'add-comment': {
-      if (state.stateChange?.kind === 'close' && state.stateChange.body === op.body)
+      if (state.stateChange?.kind === 'close' && state.stateChange.body === op.body) {
+        state.stateChange.origins.add(origin)
+        if (state.stateChange.bodyOrigins)
+          state.stateChange.bodyOrigins.add(origin)
+        else
+          state.stateChange.bodyOrigins = new Set([origin])
         break
-      addUnique(state.extraComments, op.body)
+      }
+      addTrackedValue(state.extraComments, op.body, origin)
       break
     }
     case 'add-labels': {
       state.labels.origin = mergeAiOrigin(state.labels.origin, op.origin)
+      state.labels.allOrigins.add(origin)
       if (state.labels.mode === 'set') {
         for (const l of op.labels)
-          addUnique(state.labels.set, l)
+          addTrackedValue(state.labels.set, l, origin)
       }
       else {
         for (const l of op.labels) {
-          if (state.labels.remove.includes(l))
-            removeFromList(state.labels.remove, l)
-          else
-            addUnique(state.labels.add, l)
+          if (findTrackedValue(state.labels.remove, l)) {
+            state.labels.remove = removeTrackedValue(state.labels.remove, l)
+          }
+          else {
+            addTrackedValue(state.labels.add, l, origin)
+          }
         }
       }
       break
     }
     case 'remove-labels': {
+      state.labels.allOrigins.add(origin)
       if (state.labels.mode === 'set') {
-        state.labels.set = state.labels.set.filter(l => !op.labels.includes(l))
+        state.labels.set = state.labels.set.filter(item => !op.labels.includes(item.value))
       }
       else {
         for (const l of op.labels) {
-          if (state.labels.add.includes(l))
-            removeFromList(state.labels.add, l)
-          else
-            addUnique(state.labels.remove, l)
+          if (findTrackedValue(state.labels.add, l)) {
+            state.labels.add = removeTrackedValue(state.labels.add, l)
+          }
+          else {
+            addTrackedValue(state.labels.remove, l, origin)
+          }
         }
       }
       break
     }
     case 'set-labels':
-      state.labels = { mode: 'set', set: [...op.labels], add: [], remove: [], origin: op.origin ?? null }
+      state.labels.allOrigins.add(origin)
+      state.labels = {
+        mode: 'set',
+        set: op.labels.map(label => ({ value: label, origins: new Set([origin]) })),
+        add: [],
+        remove: [],
+        allOrigins: state.labels.allOrigins,
+        origin: op.origin ?? null,
+      }
       break
     case 'add-assignees': {
+      state.assignees.allOrigins.add(origin)
       if (state.assignees.mode === 'set') {
         for (const a of op.assignees)
-          addUnique(state.assignees.set, a)
+          addTrackedValue(state.assignees.set, a, origin)
       }
       else {
         for (const a of op.assignees) {
-          if (state.assignees.remove.includes(a))
-            removeFromList(state.assignees.remove, a)
-          else
-            addUnique(state.assignees.add, a)
+          if (findTrackedValue(state.assignees.remove, a)) {
+            state.assignees.remove = removeTrackedValue(state.assignees.remove, a)
+          }
+          else {
+            addTrackedValue(state.assignees.add, a, origin)
+          }
         }
       }
       break
     }
     case 'remove-assignees': {
+      state.assignees.allOrigins.add(origin)
       if (state.assignees.mode === 'set') {
-        state.assignees.set = state.assignees.set.filter(a => !op.assignees.includes(a))
+        state.assignees.set = state.assignees.set.filter(item => !op.assignees.includes(item.value))
       }
       else {
         for (const a of op.assignees) {
-          if (state.assignees.add.includes(a))
-            removeFromList(state.assignees.add, a)
-          else
-            addUnique(state.assignees.remove, a)
+          if (findTrackedValue(state.assignees.add, a)) {
+            state.assignees.add = removeTrackedValue(state.assignees.add, a)
+          }
+          else {
+            addTrackedValue(state.assignees.remove, a, origin)
+          }
         }
       }
       break
     }
     case 'set-assignees':
-      state.assignees = { mode: 'set', set: [...op.assignees], add: [], remove: [] }
+      state.assignees.allOrigins.add(origin)
+      state.assignees = {
+        mode: 'set',
+        set: op.assignees.map(assignee => ({ value: assignee, origins: new Set([origin]) })),
+        add: [],
+        remove: [],
+        allOrigins: state.assignees.allOrigins,
+      }
       break
     case 'set-milestone':
-      state.milestone = { set: op.milestone }
+      state.milestoneOrigins.add(origin)
+      state.milestone = { value: { set: op.milestone }, origins: state.milestoneOrigins }
       break
     case 'clear-milestone':
-      state.milestone = 'clear'
+      state.milestoneOrigins.add(origin)
+      state.milestone = { value: 'clear', origins: state.milestoneOrigins }
       break
     case 'lock':
-      state.lock = { lock: true, reason: op.reason }
+      state.lockOrigins.add(origin)
+      state.lock = { value: { lock: true, ...(op.reason ? { reason: op.reason } : {}) }, origins: state.lockOrigins }
       break
     case 'unlock':
-      state.lock = state.lock?.lock === true ? null : { lock: false }
+      state.lockOrigins.add(origin)
+      state.lock = state.lock?.value.lock === true
+        ? null
+        : { value: { lock: false }, origins: state.lockOrigins }
       break
     case 'convert-to-draft':
-      state.draft = state.draft === 'ready' ? null : 'draft'
+      state.draftOrigins.add(origin)
+      state.draft = state.draft?.value === 'ready'
+        ? null
+        : { value: 'draft', origins: state.draftOrigins }
       break
     case 'mark-ready-for-review':
-      state.draft = state.draft === 'draft' ? null : 'ready'
+      state.draftOrigins.add(origin)
+      state.draft = state.draft?.value === 'draft'
+        ? null
+        : { value: 'ready', origins: state.draftOrigins }
       break
     case 'request-reviewers': {
       for (const r of op.reviewers) {
-        if (state.reviewers.remove.includes(r))
-          removeFromList(state.reviewers.remove, r)
-        else
-          addUnique(state.reviewers.add, r)
+        if (findTrackedValue(state.reviewers.remove, r)) {
+          state.reviewers.remove = removeTrackedValue(state.reviewers.remove, r)
+        }
+        else {
+          addTrackedValue(state.reviewers.add, r, origin)
+        }
       }
       break
     }
     case 'remove-reviewers': {
       for (const r of op.reviewers) {
-        if (state.reviewers.add.includes(r))
-          removeFromList(state.reviewers.add, r)
-        else
-          addUnique(state.reviewers.remove, r)
+        if (findTrackedValue(state.reviewers.add, r)) {
+          state.reviewers.add = removeTrackedValue(state.reviewers.add, r)
+        }
+        else {
+          addTrackedValue(state.reviewers.remove, r, origin)
+        }
       }
       break
     }
     case 'approve':
     case 'request-changes':
     case 'review-comment': {
-      state.review = { action: op.action, body: op.body }
+      state.reviewOrigins.add(origin)
+      state.review = {
+        action: op.action,
+        ...(op.body !== undefined ? { body: op.body } : {}),
+        origins: state.reviewOrigins,
+      }
       break
     }
     case 'reply-review-comment': {
-      if (!state.reviewReplies.some(reply => reply.commentId === op.commentId && reply.body === op.body))
-        state.reviewReplies.push({ commentId: op.commentId, body: op.body })
+      addTrackedValue(
+        state.reviewReplies,
+        { commentId: op.commentId, body: op.body },
+        origin,
+        (a, b) => a.commentId === b.commentId && a.body === b.body,
+      )
       break
     }
     case 'merge': {
+      state.mergeOrigins.add(origin)
       state.merge = {
         kind: 'merge',
         method: op.method,
         commitTitle: op.commitTitle,
         commitMessage: op.commitMessage,
+        origins: state.mergeOrigins,
       }
       break
     }
     case 'enqueue-merge': {
-      state.merge = { kind: 'enqueue' }
+      state.mergeOrigins.add(origin)
+      state.merge = { kind: 'enqueue', origins: state.mergeOrigins }
       break
     }
   }
@@ -310,65 +434,81 @@ function withLabelOrigin(op: PendingLabelsOp, origin: PendingOpAiOrigin | null):
   return { ...op, origin: { kind: 'ai', model: origin.model, confidence } }
 }
 
-function emit(number: number, state: ItemState): PendingOp[] {
-  const ifUnchangedSince = state.ifUnchangedSince
-  const baseline = state.baseline
-  const withBase = <T extends PendingOp>(op: T): T => {
-    let next: T = op
-    if (ifUnchangedSince)
-      next = { ...next, ifUnchangedSince }
-    if (baseline)
-      next = { ...next, baseline }
-    return next
-  }
-  const out: PendingOp[] = []
+function entry(op: PendingOp, origins: Set<number>): CompressedOp {
+  return { op, origins: [...origins] }
+}
+
+function emit(number: number, state: ItemState): CompressedOp[] {
+  const out: CompressedOp[] = []
 
   if (state.title != null)
-    out.push(withBase({ action: 'set-title', number, title: state.title }))
+    out.push(entry({ action: 'set-title', number, title: state.title.value }, state.title.origins))
 
   if (state.body != null)
-    out.push(withBase({ action: 'set-body', number, body: state.body }))
+    out.push(entry({ action: 'set-body', number, body: state.body.value }, state.body.origins))
 
   if (state.labels.mode === 'set') {
-    out.push(withBase(withLabelOrigin({ action: 'set-labels', number, labels: [...state.labels.set] }, state.labels.origin)))
+    const origins = mergeOrigins(state.labels.allOrigins, ...state.labels.set.map(item => item.origins))
+    out.push(entry(withLabelOrigin({ action: 'set-labels', number, labels: state.labels.set.map(item => item.value) }, state.labels.origin), origins))
   }
   else {
-    if (state.labels.add.length)
-      out.push(withBase(withLabelOrigin({ action: 'add-labels', number, labels: [...state.labels.add] }, state.labels.origin)))
-    if (state.labels.remove.length)
-      out.push(withBase({ action: 'remove-labels', number, labels: [...state.labels.remove] }))
+    if (state.labels.add.length) {
+      const origins = mergeOrigins(...state.labels.add.map(item => item.origins))
+      out.push(entry(withLabelOrigin({ action: 'add-labels', number, labels: state.labels.add.map(item => item.value) }, state.labels.origin), origins))
+    }
+    if (state.labels.remove.length) {
+      const origins = mergeOrigins(...state.labels.remove.map(item => item.origins))
+      out.push(entry({ action: 'remove-labels', number, labels: state.labels.remove.map(item => item.value) }, origins))
+    }
   }
 
   if (state.assignees.mode === 'set') {
-    out.push(withBase({ action: 'set-assignees', number, assignees: [...state.assignees.set] }))
+    const origins = mergeOrigins(state.assignees.allOrigins, ...state.assignees.set.map(item => item.origins))
+    out.push(entry({ action: 'set-assignees', number, assignees: state.assignees.set.map(item => item.value) }, origins))
   }
   else {
-    if (state.assignees.add.length)
-      out.push(withBase({ action: 'add-assignees', number, assignees: [...state.assignees.add] }))
-    if (state.assignees.remove.length)
-      out.push(withBase({ action: 'remove-assignees', number, assignees: [...state.assignees.remove] }))
+    if (state.assignees.add.length) {
+      const origins = mergeOrigins(...state.assignees.add.map(item => item.origins))
+      out.push(entry({ action: 'add-assignees', number, assignees: state.assignees.add.map(item => item.value) }, origins))
+    }
+    if (state.assignees.remove.length) {
+      const origins = mergeOrigins(...state.assignees.remove.map(item => item.origins))
+      out.push(entry({ action: 'remove-assignees', number, assignees: state.assignees.remove.map(item => item.value) }, origins))
+    }
   }
 
-  if (state.milestone === 'clear')
-    out.push(withBase({ action: 'clear-milestone', number }))
-  else if (state.milestone && 'set' in state.milestone)
-    out.push(withBase({ action: 'set-milestone', number, milestone: state.milestone.set }))
+  if (state.milestone) {
+    out.push(entry(
+      state.milestone.value === 'clear'
+        ? { action: 'clear-milestone', number }
+        : { action: 'set-milestone', number, milestone: state.milestone.value.set },
+      state.milestone.origins,
+    ))
+  }
 
-  if (state.reviewers.add.length)
-    out.push(withBase({ action: 'request-reviewers', number, reviewers: [...state.reviewers.add] }))
-  if (state.reviewers.remove.length)
-    out.push(withBase({ action: 'remove-reviewers', number, reviewers: [...state.reviewers.remove] }))
+  if (state.reviewers.add.length) {
+    const origins = mergeOrigins(...state.reviewers.add.map(item => item.origins))
+    out.push(entry({ action: 'request-reviewers', number, reviewers: state.reviewers.add.map(item => item.value) }, origins))
+  }
+  if (state.reviewers.remove.length) {
+    const origins = mergeOrigins(...state.reviewers.remove.map(item => item.origins))
+    out.push(entry({ action: 'remove-reviewers', number, reviewers: state.reviewers.remove.map(item => item.value) }, origins))
+  }
 
-  if (state.draft === 'draft')
-    out.push(withBase({ action: 'convert-to-draft', number }))
-  else if (state.draft === 'ready')
-    out.push(withBase({ action: 'mark-ready-for-review', number }))
+  if (state.draft) {
+    out.push(entry(
+      state.draft.value === 'draft'
+        ? { action: 'convert-to-draft', number }
+        : { action: 'mark-ready-for-review', number },
+      state.draft.origins,
+    ))
+  }
 
-  for (const body of state.extraComments)
-    out.push(withBase({ action: 'add-comment', number, body }))
+  for (const comment of state.extraComments)
+    out.push(entry({ action: 'add-comment', number, body: comment.value }, comment.origins))
 
   for (const reply of state.reviewReplies)
-    out.push(withBase({ action: 'reply-review-comment', number, commentId: reply.commentId, body: reply.body }))
+    out.push(entry({ action: 'reply-review-comment', number, commentId: reply.value.commentId, body: reply.value.body }, reply.origins))
 
   if (state.review) {
     const reviewOp: PendingReviewOp = {
@@ -376,27 +516,31 @@ function emit(number: number, state: ItemState): PendingOp[] {
       number,
       ...(state.review.body !== undefined ? { body: state.review.body } : {}),
     }
-    out.push(withBase(reviewOp))
+    out.push(entry(reviewOp, state.review.origins))
   }
 
   if (state.stateChange?.kind === 'close') {
     if (state.stateChange.body != null)
-      out.push(withBase({ action: 'close-with-comment', number, body: state.stateChange.body }))
+      out.push(entry({ action: 'close-with-comment', number, body: state.stateChange.body }, state.stateChange.origins))
     else
-      out.push(withBase({ action: 'close', number }))
+      out.push(entry({ action: 'close', number }, state.stateChange.origins))
   }
   else if (state.stateChange?.kind === 'reopen') {
-    out.push(withBase({ action: 'reopen', number }))
+    out.push(entry({ action: 'reopen', number }, state.stateChange.origins))
   }
 
-  if (state.lock?.lock === true)
-    out.push(withBase({ action: 'lock', number, ...(state.lock.reason ? { reason: state.lock.reason } : {}) }))
-  else if (state.lock?.lock === false)
-    out.push(withBase({ action: 'unlock', number }))
+  if (state.lock) {
+    out.push(entry(
+      state.lock.value.lock
+        ? { action: 'lock', number, ...(state.lock.value.reason ? { reason: state.lock.value.reason } : {}) }
+        : { action: 'unlock', number },
+      state.lock.origins,
+    ))
+  }
 
   if (state.merge) {
     if (state.merge.kind === 'enqueue') {
-      out.push(withBase({ action: 'enqueue-merge', number }))
+      out.push(entry({ action: 'enqueue-merge', number }, state.merge.origins))
     }
     else {
       const mergeOp: PendingMergeOp = {
@@ -406,11 +550,151 @@ function emit(number: number, state: ItemState): PendingOp[] {
         ...(state.merge.commitTitle !== undefined ? { commitTitle: state.merge.commitTitle } : {}),
         ...(state.merge.commitMessage !== undefined ? { commitMessage: state.merge.commitMessage } : {}),
       }
-      out.push(withBase(mergeOp))
+      out.push(entry(mergeOp, state.merge.origins))
     }
   }
 
   return out
+}
+
+type PendingLabelUpdates = Array<{ entry: CompressedOp, originalName: string, aliases: Set<string> }>
+
+/** Appends a repo-level label op, folding repeated updates of the same label and deletes of a pending update. */
+function applyRepoLabelOp(op: PendingRepoLabelOp, origin: number, result: CompressedOp[], pendingLabelUpdates: PendingLabelUpdates): void {
+  if (op.action === 'update-label') {
+    const existing = pendingLabelUpdates.find(update => update.aliases.has(op.name))
+    if (existing) {
+      const target = existing.entry.op as PendingUpdateLabelOp
+      if (op.newName !== undefined)
+        target.newName = op.newName
+      if (op.color !== undefined)
+        target.color = op.color
+      if (op.description !== undefined)
+        target.description = op.description
+      if (target.newName === existing.originalName)
+        delete target.newName
+      existing.entry.origins.push(origin)
+      existing.aliases.add(op.name)
+      if (target.newName !== undefined)
+        existing.aliases.add(target.newName)
+      return
+    }
+    const copied: PendingUpdateLabelOp = { ...op }
+    const aliasSet = new Set<string>([copied.name])
+    if (copied.newName !== undefined)
+      aliasSet.add(copied.newName)
+    const compressed: CompressedOp = { op: copied, origins: [origin] }
+    result.push(compressed)
+    pendingLabelUpdates.push({ entry: compressed, originalName: copied.name, aliases: aliasSet })
+    return
+  }
+  if (op.action === 'delete-label') {
+    const existingIndex = pendingLabelUpdates.findIndex(update => update.aliases.has(op.name))
+    const existing = existingIndex >= 0 ? pendingLabelUpdates[existingIndex] : undefined
+    if (existing) {
+      pendingLabelUpdates.splice(existingIndex, 1)
+      const resultIndex = result.indexOf(existing.entry)
+      if (resultIndex >= 0)
+        result.splice(resultIndex, 1)
+      result.push({ op: { action: 'delete-label', name: existing.originalName }, origins: [...existing.entry.origins, origin] })
+      return
+    }
+  }
+  result.push({ op, origins: [origin] })
+}
+
+/**
+ * Dedupe and cancel reaction ops within a single item. Same (action, reaction,
+ * target) is collapsed to one; opposite actions on the same (reaction, target)
+ * cancel out, leaving GitHub state untouched.
+ */
+function compressReactionOps(ops: Array<{ op: PendingReactionOp, origin: number }>): CompressedOp[] {
+  function targetKey(op: PendingReactionOp): string {
+    const t = op.target
+    if (!t || t.kind === 'item')
+      return 'item:'
+    if (t.kind === 'comment')
+      return `comment:${t.commentId}`
+    return `review:${t.reviewId}`
+  }
+
+  type Status = 'add' | 'remove'
+  const status = new Map<string, Status>()
+  const entryByKey = new Map<string, { op: PendingReactionOp, origins: Set<number> }>()
+  const order: string[] = []
+
+  for (const { op, origin } of ops) {
+    const key = `${op.reaction}|${targetKey(op)}`
+    const next: Status = op.action === 'add-reaction' ? 'add' : 'remove'
+    const prev = status.get(key)
+    if (prev === next) {
+      entryByKey.get(key)?.origins.add(origin)
+      continue
+    }
+    if (prev && prev !== next) {
+      status.delete(key)
+      entryByKey.delete(key)
+      const idx = order.indexOf(key)
+      if (idx >= 0)
+        order.splice(idx, 1)
+      continue
+    }
+    status.set(key, next)
+    entryByKey.set(key, { op, origins: new Set([origin]) })
+    order.push(key)
+  }
+
+  return order.map((key) => {
+    const item = entryByKey.get(key)!
+    return { op: item.op, origins: [...item.origins] }
+  })
+}
+
+/**
+ * Compress pending ops by merging/cancelling redundant ones per item, keeping
+ * track of which input ops contributed to each emitted op.
+ *
+ * Groups are emitted in the order their number first appeared in the input.
+ */
+export function compressOpsWithOrigins(ops: PendingOp[]): CompressedOp[] {
+  const result: CompressedOp[] = []
+  const groups = new Map<number, { order: number, list: Array<{ op: PendingItemOp, origin: number }> }>()
+  const pendingLabelUpdates: PendingLabelUpdates = []
+  let order = 0
+
+  const flushGroups = () => {
+    const sorted = [...groups.entries()].sort((a, b) => a[1].order - b[1].order)
+    for (const [number, { list }] of sorted) {
+      const state = createEmptyState()
+      const reactionOps: Array<{ op: PendingReactionOp, origin: number }> = []
+      for (const { op, origin } of list) {
+        if (op.action === 'add-reaction' || op.action === 'remove-reaction')
+          reactionOps.push({ op, origin })
+        else
+          applyOp(state, op, origin)
+      }
+      result.push(...emit(number, state))
+      result.push(...compressReactionOps(reactionOps))
+    }
+    groups.clear()
+    order = 0
+  }
+
+  for (const [origin, op] of ops.entries()) {
+    if (isRepoLabelOp(op)) {
+      flushGroups()
+      applyRepoLabelOp(op, origin, result, pendingLabelUpdates)
+      continue
+    }
+    let group = groups.get(op.number)
+    if (!group) {
+      group = { order: order++, list: [] }
+      groups.set(op.number, group)
+    }
+    group.list.push({ op, origin })
+  }
+  flushGroups()
+  return result
 }
 
 /**
@@ -423,7 +707,6 @@ function emit(number: number, state: ItemState): PendingOp[] {
  * - `set-title` / `set-body` / `set-labels` / `set-assignees` / `set-milestone` / `clear-milestone` follow last-write-wins.
  * - `add-comment` bodies dedupe.
  * - `lock`/`unlock` and `convert-to-draft`/`mark-ready-for-review` cancel when paired in that order.
- * - `ifUnchangedSince` is preserved as the earliest (most conservative) value across ops in the group.
  * - Repo-level label admin ops keep their order and flush pending item groups around them.
  *   `update-label` ops for the same label (including its renamed names) merge into one, and a
  *   `delete-label` cancels a pending update for that label and deletes the original name.
@@ -431,127 +714,5 @@ function emit(number: number, state: ItemState): PendingOp[] {
  * Groups are emitted in the order their number first appeared in the input.
  */
 export function compressOps(ops: PendingOp[]): PendingOp[] {
-  const result: PendingOp[] = []
-  const groups = new Map<number, { order: number, list: PendingItemOp[] }>()
-  const pendingLabelUpdates: PendingLabelUpdates = []
-  let order = 0
-
-  const flushGroups = () => {
-    const sorted = [...groups.entries()].sort((a, b) => a[1].order - b[1].order)
-    for (const [number, { list }] of sorted) {
-      const state = createEmptyState()
-      const reactionOps: PendingReactionOp[] = []
-      for (const op of list) {
-        if (op.action === 'add-reaction' || op.action === 'remove-reaction')
-          reactionOps.push(op)
-        else
-          applyOp(state, op)
-      }
-      result.push(...emit(number, state))
-      result.push(...compressReactionOps(reactionOps))
-    }
-    groups.clear()
-    order = 0
-  }
-
-  for (const op of ops) {
-    if (isRepoLabelOp(op)) {
-      flushGroups()
-      applyRepoLabelOp(op, result, pendingLabelUpdates)
-      continue
-    }
-    let entry = groups.get(op.number)
-    if (!entry) {
-      entry = { order: order++, list: [] }
-      groups.set(op.number, entry)
-    }
-    entry.list.push(op)
-  }
-  flushGroups()
-  return result
-}
-
-type PendingLabelUpdates = Array<{ op: PendingUpdateLabelOp, originalName: string, aliases: Set<string> }>
-
-/** Appends a repo-level label op, folding repeated updates of the same label and deletes of a pending update. */
-function applyRepoLabelOp(op: PendingRepoLabelOp, result: PendingOp[], pendingLabelUpdates: PendingLabelUpdates): void {
-  if (op.action === 'update-label') {
-    const existing = pendingLabelUpdates.find(update => update.aliases.has(op.name))
-    if (existing) {
-      if (op.newName !== undefined)
-        existing.op.newName = op.newName
-      if (op.color !== undefined)
-        existing.op.color = op.color
-      if (op.description !== undefined)
-        existing.op.description = op.description
-      if (existing.op.newName === existing.originalName)
-        delete existing.op.newName
-      existing.aliases.add(op.name)
-      if (existing.op.newName !== undefined)
-        existing.aliases.add(existing.op.newName)
-      return
-    }
-    const copy: PendingUpdateLabelOp = { ...op }
-    const aliases = new Set<string>([copy.name])
-    if (copy.newName !== undefined)
-      aliases.add(copy.newName)
-    result.push(copy)
-    pendingLabelUpdates.push({ op: copy, originalName: copy.name, aliases })
-    return
-  }
-  if (op.action === 'delete-label') {
-    const existingIndex = pendingLabelUpdates.findIndex(update => update.aliases.has(op.name))
-    const existing = existingIndex >= 0 ? pendingLabelUpdates[existingIndex] : undefined
-    if (existing) {
-      pendingLabelUpdates.splice(existingIndex, 1)
-      const resultIndex = result.indexOf(existing.op)
-      if (resultIndex >= 0)
-        result.splice(resultIndex, 1)
-      result.push({ action: 'delete-label', name: existing.originalName })
-      return
-    }
-  }
-  result.push(op)
-}
-
-/**
- * Dedupe and cancel reaction ops within a single item. Same (action, reaction,
- * target) is collapsed to one; opposite actions on the same (reaction, target)
- * cancel out, leaving GitHub state untouched.
- */
-function compressReactionOps(ops: PendingReactionOp[]): PendingReactionOp[] {
-  function targetKey(op: PendingReactionOp): string {
-    const t = op.target
-    if (!t || t.kind === 'item')
-      return 'item:'
-    if (t.kind === 'comment')
-      return `comment:${t.commentId}`
-    return `review:${t.reviewId}`
-  }
-
-  type Status = 'add' | 'remove'
-  const status = new Map<string, Status>()
-  const opByKey = new Map<string, PendingReactionOp>()
-  const order: string[] = []
-
-  for (const op of ops) {
-    const key = `${op.reaction}|${targetKey(op)}`
-    const next: Status = op.action === 'add-reaction' ? 'add' : 'remove'
-    const prev = status.get(key)
-    if (prev === next)
-      continue
-    if (prev && prev !== next) {
-      status.delete(key)
-      opByKey.delete(key)
-      const idx = order.indexOf(key)
-      if (idx >= 0)
-        order.splice(idx, 1)
-      continue
-    }
-    status.set(key, next)
-    opByKey.set(key, op)
-    order.push(key)
-  }
-
-  return order.map(k => opByKey.get(k)!)
+  return compressOpsWithOrigins(ops).map(item => item.op)
 }

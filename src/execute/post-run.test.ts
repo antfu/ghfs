@@ -67,7 +67,7 @@ describe('planPostRunSync', () => {
 
   it('adds local items carrying a renamed or deleted label', () => {
     const plan = planPostRunSync(createResult([
-      { op: 1, action: 'update-label', label: 'defect', status: 'applied', message: 'update-label bug' },
+      { op: 1, action: 'update-label', label: 'defect', previousLabel: 'bug', status: 'applied', message: 'update-label bug' },
       { op: 2, action: 'delete-label', label: 'stale', status: 'applied', message: 'delete-label stale' },
     ]), createSyncState([
       { number: 1, labels: ['defect'] },
@@ -75,6 +75,6 @@ describe('planPostRunSync', () => {
       { number: 3, labels: ['docs'] },
       { number: 4, labels: ['bug'] },
     ]))
-    expect(plan).toEqual({ numbers: [1, 2], refreshRepository: true })
+    expect(plan).toEqual({ numbers: [1, 2, 4], refreshRepository: true })
   })
 })

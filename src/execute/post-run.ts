@@ -16,24 +16,28 @@ export function planPostRunSync(result: ExecutionResult, syncState: SyncState): 
   let refreshRepository = false
 
   for (const detail of result.details) {
-    if (detail.status !== 'applied')
+    if (detail.status !== 'applied' && detail.status !== 'satisfied')
       continue
     if (typeof detail.number === 'number')
       numbers.add(detail.number)
     if (!LABEL_ADMIN_ACTIONS.has(detail.action))
       continue
     refreshRepository = true
-    const label = detail.label
-    if (!label)
+    const labelNames = new Set<string>()
+    if (detail.label)
+      labelNames.add(detail.label.toLowerCase())
+    if (detail.previousLabel)
+      labelNames.add(detail.previousLabel.toLowerCase())
+    if (labelNames.size === 0)
       continue
     for (const item of Object.values(syncState.items)) {
-      if (item.data.item.labels.includes(label))
+      if (item.data.item.labels.some(label => labelNames.has(label.toLowerCase())))
         numbers.add(item.number)
     }
   }
 
   return {
-    numbers: [...numbers],
+    numbers: [...numbers].sort((a, b) => a - b),
     refreshRepository,
   }
 }

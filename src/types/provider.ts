@@ -32,6 +32,7 @@ export interface ProviderItem {
   assignees: string[]
   milestone: string | null
   reactions?: ProviderReactions
+  locked?: boolean
 }
 
 export interface ProviderComment {
@@ -267,12 +268,15 @@ export interface ProviderItemSnapshot {
   kind: IssueKind
   updatedAt: string | null
   title?: string
+  body?: string
   state?: IssueState
   labels?: string[]
   assignees?: string[]
   milestone?: string | null
   isDraft?: boolean
   merged?: boolean
+  locked?: boolean
+  requestedReviewers?: string[]
 }
 
 export interface ProviderUpdateCounts {
