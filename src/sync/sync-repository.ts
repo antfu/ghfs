@@ -2,7 +2,9 @@ import type { SyncOptions, SyncProgressSnapshot, SyncStage, SyncSummary } from '
 import type { IssueCandidates, PreparedIssueCandidate, SyncContext, SyncCounters } from './sync-repository-types'
 import { randomBytes } from 'node:crypto'
 import { resolve } from 'pathe'
+import { getExecuteFile } from '../config/load'
 import { withProjectWriter } from '../core/project-writer'
+import { observeQueueSnapshots } from '../core/queue-state'
 import { diagnostics } from '../logger'
 import { GHFS_VERSION } from '../meta'
 import { createRepositoryProvider } from '../providers/factory'
@@ -94,6 +96,18 @@ async function syncRepositoryUnlocked(options: SyncOptions, storageDirAbsolute: 
 
     await runStage('metadata', 'Fetch repository metadata', async () => {
       const syncState = await loadSyncState(storageDirAbsolute)
+      // Capture snapshots for operations that have never been observed before
+      // sync overwrites the tracked state they would be compared against.
+      try {
+        await observeQueueSnapshots({
+          storageDirAbsolute,
+          executeFilePath: resolve(options.config.cwd, getExecuteFile(options.config)),
+          syncState,
+        })
+      }
+      catch {
+        // Observation must never fail a sync run.
+      }
       since = targetNumbers ? undefined : resolveSince(options, syncState)
       const syncedAt = new Date().toISOString()
 

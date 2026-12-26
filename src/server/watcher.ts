@@ -1,6 +1,6 @@
 import type { FSWatcher } from 'node:fs'
 import { mkdir, watch } from 'node:fs/promises'
-import { EXECUTE_FILE_NAME, EXECUTE_MD_FILE_NAME, EXECUTION_JOURNAL_FILE_NAME, SYNC_STATE_FILE_NAME } from '../constants'
+import { EXECUTE_FILE_NAME, EXECUTE_MD_FILE_NAME, QUEUE_STATE_FILE_NAME, SYNC_STATE_FILE_NAME } from '../constants'
 
 export interface CreateWatcherOptions {
   storageDirAbsolute: string
@@ -70,7 +70,7 @@ export async function createGhfsWatcher(options: CreateWatcherOptions): Promise<
           continue
         }
 
-        if (basename === EXECUTE_FILE_NAME || basename === EXECUTE_MD_FILE_NAME || basename === EXECUTION_JOURNAL_FILE_NAME) {
+        if (basename === EXECUTE_FILE_NAME || basename === EXECUTE_MD_FILE_NAME || basename === QUEUE_STATE_FILE_NAME) {
           scheduleQueue()
           continue
         }

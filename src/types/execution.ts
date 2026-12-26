@@ -6,6 +6,8 @@ export interface ExecutionResult {
   mode: 'report' | 'apply'
   repo: string
   applied: number
+  /** Operations that were already in the desired state; nothing was sent to GitHub. */
+  satisfied?: number
   planned: number
   failed: number
   needsConfirmation?: number
@@ -18,8 +20,10 @@ export interface ExecutionResult {
     number?: number
     /** Label name for repo-level label ops. */
     label?: string
+    /** Previous label name for rename ops, so post-run sync also matches local items still carrying it. */
+    previousLabel?: string
     target?: IssueKind
-    status: 'planned' | 'applied' | 'failed' | 'skipped' | 'needs-confirmation' | 'needs-review' | 'remote-applied-local-pending'
+    status: 'planned' | 'applied' | 'satisfied' | 'failed' | 'skipped' | 'needs-confirmation' | 'needs-review' | 'remote-applied-local-pending'
     message: string
   }>
 }

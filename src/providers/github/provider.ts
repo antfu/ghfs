@@ -502,16 +502,19 @@ async function fetchItemSnapshot(
     kind: issue.pull_request ? 'pull' : 'issue',
     updatedAt: issue.updated_at ?? null,
     title: issue.title,
+    body: issue.body ?? '',
     state: issue.state === 'closed' ? 'closed' : 'open',
     labels: Array.isArray(issue.labels) ? issue.labels.map(label => typeof label === 'string' ? label : label.name).filter((name): name is string => Boolean(name)) : [],
     assignees: Array.isArray(issue.assignees) ? issue.assignees.map(assignee => assignee.login).filter((login): login is string => Boolean(login)) : [],
     milestone: issue.milestone ? issue.milestone.title : null,
+    locked: Boolean((issue as { locked?: boolean }).locked || (issue as { active_lock_reason?: string | null }).active_lock_reason),
   }
   if (issue.pull_request) {
     try {
       const pull = await octokit.rest.pulls.get({ owner, repo, pull_number: number })
       snapshot.isDraft = pull.data.draft
       snapshot.merged = pull.data.merged
+      snapshot.requestedReviewers = (pull.data.requested_reviewers ?? []).map(reviewer => reviewer.login)
     }
     catch {
       // Best-effort snapshot enrichment for pull-only states.
@@ -1097,6 +1100,7 @@ function mapIssue(issue: GitHubIssue): ProviderItem {
     assignees: (issue.assignees ?? []).map(assignee => assignee.login),
     milestone: issue.milestone?.title ?? null,
     reactions: mapReactions(issue.reactions),
+    locked: Boolean((issue as { locked?: boolean }).locked || (issue as { active_lock_reason?: string | null }).active_lock_reason),
   }
 }
 

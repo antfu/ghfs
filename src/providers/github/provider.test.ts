@@ -163,6 +163,7 @@ describe('createGitHubProvider', () => {
         author: 'user-1',
         labels: ['bug', 'help wanted'],
         assignees: ['assignee-1'],
+        locked: false,
         milestone: 'v1',
         reactions: {
           totalCount: 1,
@@ -190,6 +191,7 @@ describe('createGitHubProvider', () => {
         author: 'user-2',
         labels: [],
         assignees: [],
+        locked: false,
         milestone: null,
         reactions: {
           totalCount: 0,

@@ -6,6 +6,8 @@ import { join } from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveAiConfig } from '../config/load'
 import { createMirrorBaseline, renderTrackedItemMarkdown } from '../core/mirror-extractions'
+import { operationSignature } from '../core/operations'
+import { loadOperationSnapshots } from '../core/queue-state'
 import { loadMirrorSource } from '../execute/sources/mirror'
 import { GHFS_VERSION } from '../meta'
 import { syncRepository } from './index'
@@ -1287,6 +1289,52 @@ describe('syncRepository', () => {
     const afterRecovery = await loadSyncState(storageDir)
     expect(afterRecovery.items['1']?.filePath).toBe('issues/00001-issue-1.md')
     await expect(stat(join(storageDir, 'issues', '00001-issue-1.md'))).resolves.toBeDefined()
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('captures queue snapshots from the pre-sync state before overwriting tracked items', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
+    const storageDir = join(cwd, '.ghfs')
+    await mkdir(storageDir, { recursive: true })
+    const tracked = createTrackedItem({
+      number: 1,
+      kind: 'issue',
+      state: 'open',
+      updatedAt: '2026-01-10T00:00:00.000Z',
+      filePath: 'issues/00001-issue-1.md',
+    })
+    tracked.data.item.labels = ['bug']
+    await writeFile(getSyncStatePath(storageDir), JSON.stringify({
+      version: 2,
+      repo: 'owner/repo',
+      lastSyncedAt: '2026-01-01T00:00:00.000Z',
+      lastRepoUpdatedAt: '2026-01-01T00:00:00.000Z',
+      items: { 1: tracked },
+      executions: [],
+    }, null, 2), 'utf8')
+    await writeFile(join(storageDir, 'execute.yml'), '- action: add-labels\n  number: 1\n  labels: [ui]\n', 'utf8')
+
+    const paginateItems = vi.fn(async function* () {
+      yield [
+        createIssue({
+          number: 1,
+          kind: 'issue',
+          state: 'open',
+          updatedAt: '2026-02-01T00:00:00.000Z',
+          title: 'Updated title',
+        }),
+      ]
+    })
+    const provider = createMockProvider({ paginateItems })
+    await syncRepository({ config: createConfig(cwd), repo: 'owner/repo', token: 'test-token', provider })
+
+    const after = await loadSyncState(storageDir)
+    expect(after.items['1']?.data.item.labels).toEqual([])
+    expect(after.items['1']?.data.item.title).toBe('Updated title')
+    const snapshots = await loadOperationSnapshots(storageDir)
+    const signature = operationSignature({ action: 'add-labels', number: 1, labels: ['ui'] })
+    expect(snapshots[signature]?.item?.labels).toEqual(['bug'])
+    expect(snapshots[signature]?.item?.title).toBe('Issue 1')
     await rm(cwd, { recursive: true, force: true })
   })
 })

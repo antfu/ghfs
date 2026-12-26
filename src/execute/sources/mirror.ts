@@ -1,10 +1,10 @@
 import type { MirrorExtractionCandidate } from '../../core/mirror-extractions'
+import type { SyncState } from '../../types/sync-state'
 import type { MirrorFields } from '../../utils/mirror-fields'
 import type { PendingItemOp, PendingOp } from '../types'
 import { readFile } from 'node:fs/promises'
 import { join } from 'pathe'
 import { analyzeMirrorEdits } from '../../core/mirror-extractions'
-import { createBaselineForTrackedItem } from '../../core/operation-baseline'
 import { diagnostics, formatInline } from '../../logger'
 import { loadSyncState } from '../../sync/state'
 import { formatIssueNumber } from '../../utils/format'
@@ -21,19 +21,23 @@ export interface MirrorSourceResult {
   entries: MirrorSourceEntry[]
   extractions: MirrorExtractionCandidate[]
   warnings: string[]
+  /** False when any tracked markdown file was missing or unreadable. */
+  complete: boolean
 }
 
-export async function loadMirrorSource(storageDir: string): Promise<MirrorSourceResult> {
-  const syncState = await loadSyncState(storageDir)
+export async function loadMirrorSource(storageDir: string, providedSyncState?: SyncState): Promise<MirrorSourceResult> {
+  const syncState = providedSyncState ?? await loadSyncState(storageDir)
   const ops: PendingOp[] = []
   const entries: MirrorSourceEntry[] = []
   const extractions: MirrorExtractionCandidate[] = []
   const warnings: string[] = []
+  let complete = true
   const repo = syncState.repo
 
   for (const tracked of Object.values(syncState.items)) {
     const markdownPath = join(storageDir, tracked.filePath)
     if (!await pathExists(markdownPath)) {
+      complete = false
       warnings.push(formatInline(diagnostics.GHFS0160({
         issue: formatIssueNumber(tracked.number, { repo }),
         path: tracked.filePath,
@@ -44,6 +48,7 @@ export async function loadMirrorSource(storageDir: string): Promise<MirrorSource
     const raw = await readFile(markdownPath, 'utf8')
     const frontmatter = parseMirrorFrontmatter(raw)
     if (!frontmatter) {
+      complete = false
       warnings.push(formatInline(diagnostics.GHFS0161({
         issue: formatIssueNumber(tracked.number, { repo }),
       })))
@@ -61,7 +66,6 @@ export async function loadMirrorSource(storageDir: string): Promise<MirrorSource
     }
 
     const trackedItem = tracked.data.item
-    const baseline = createBaselineForTrackedItem(tracked)
     const itemOps = computeMirrorOps({
       number: tracked.number,
       current: {
@@ -72,33 +76,29 @@ export async function loadMirrorSource(storageDir: string): Promise<MirrorSource
         milestone: trackedItem.milestone,
       },
       desired: frontmatter,
-      updatedAt: trackedItem.updatedAt,
-    }).map(op => op.baseline ? op : { ...op, baseline })
+    })
     ops.push(...itemOps)
     for (const op of itemOps)
       entries.push({ op, filePath: tracked.filePath })
   }
 
-  return { ops, entries, extractions, warnings }
+  return { ops, entries, extractions, warnings, complete }
 }
 
 interface MirrorCompareInput {
   number: number
   current: MirrorFields
   desired: MirrorFields
-  updatedAt: string
 }
 
 function computeMirrorOps(input: MirrorCompareInput): PendingItemOp[] {
   const ops: PendingItemOp[] = []
-  const ifUnchangedSince = input.updatedAt
 
   if (input.current.title !== input.desired.title) {
     ops.push({
       action: 'set-title',
       number: input.number,
       title: input.desired.title,
-      ifUnchangedSince,
     })
   }
 
@@ -106,7 +106,6 @@ function computeMirrorOps(input: MirrorCompareInput): PendingItemOp[] {
     ops.push({
       action: input.desired.state === 'closed' ? 'close' : 'reopen',
       number: input.number,
-      ifUnchangedSince,
     })
   }
 
@@ -119,7 +118,6 @@ function computeMirrorOps(input: MirrorCompareInput): PendingItemOp[] {
         action: 'set-labels',
         number: input.number,
         labels: input.desired.labels,
-        ifUnchangedSince,
       })
     }
     else if (additions.length > 0) {
@@ -127,7 +125,6 @@ function computeMirrorOps(input: MirrorCompareInput): PendingItemOp[] {
         action: 'add-labels',
         number: input.number,
         labels: additions,
-        ifUnchangedSince,
       })
     }
     else if (deletions.length > 0) {
@@ -135,7 +132,6 @@ function computeMirrorOps(input: MirrorCompareInput): PendingItemOp[] {
         action: 'remove-labels',
         number: input.number,
         labels: deletions,
-        ifUnchangedSince,
       })
     }
   }
@@ -146,7 +142,6 @@ function computeMirrorOps(input: MirrorCompareInput): PendingItemOp[] {
         action: 'set-assignees',
         number: input.number,
         assignees: input.desired.assignees,
-        ifUnchangedSince,
       })
     }
     else if (input.current.assignees.length > 0) {
@@ -154,7 +149,6 @@ function computeMirrorOps(input: MirrorCompareInput): PendingItemOp[] {
         action: 'remove-assignees',
         number: input.number,
         assignees: input.current.assignees,
-        ifUnchangedSince,
       })
     }
   }
@@ -165,14 +159,12 @@ function computeMirrorOps(input: MirrorCompareInput): PendingItemOp[] {
         action: 'set-milestone',
         number: input.number,
         milestone: input.desired.milestone,
-        ifUnchangedSince,
       })
     }
     else {
       ops.push({
         action: 'clear-milestone',
         number: input.number,
-        ifUnchangedSince,
       })
     }
   }

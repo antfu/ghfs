@@ -1,3 +1,5 @@
+import type { OperationSource } from '../core/operations'
+import type { DetectedSourceConflictGroup, SourceConflictChoice } from '../core/source-conflicts'
 import type { ExecuteConflictDecision, ExecuteConflictPrompt, ExecutePrompts } from '../execute'
 import type { PendingOp } from '../execute/types'
 import type { RepoDetectionCandidate } from '../types'
@@ -54,7 +56,36 @@ export function createExecutePrompts(options: CreateExecutePromptsOptions = {}):
     selectOperations: ops => promptExecuteOperations(ops, options),
     confirmApply: confirmExecuteApply,
     resolveConflict: (op, conflict) => promptResolveConflict(op, conflict, options),
+    resolveSourceConflict: (group: DetectedSourceConflictGroup) => promptResolveSourceConflict(group, options),
   }
+}
+
+async function promptResolveSourceConflict(
+  group: DetectedSourceConflictGroup,
+  options: CreateExecutePromptsOptions,
+): Promise<SourceConflictChoice | undefined> {
+  const choices: Array<{ label: string, value: string }> = group.alternatives.map(alt => ({
+    label: `Use ${alt.source}: ${alt.value}`,
+    value: `source:${alt.source}`,
+  }))
+  choices.push({ label: 'Discard all conflicting ops', value: 'discard-all' })
+  choices.push({ label: 'Skip for now (default)', value: 'keep' })
+  const result = await select<string>({
+    message: `Source conflict on ${group.field}${options.repo ? ` (${options.repo})` : ''}\n${group.alternatives.map(alt => `${alt.source}: ${alt.value}`).join('\n')}`,
+    options: choices,
+    initialValue: 'keep',
+  })
+  if (isCancel(result)) {
+    cancel('Source conflict resolution cancelled')
+    return { type: 'keep' }
+  }
+  if (result === 'keep')
+    return { type: 'keep' }
+  if (result === 'discard-all')
+    return { type: 'discard-all' }
+  if (result.startsWith('source:'))
+    return { type: 'source', source: result.slice('source:'.length) as OperationSource }
+  return { type: 'keep' }
 }
 
 async function promptExecuteOperations(ops: PendingOp[], options: CreateExecutePromptsOptions): Promise<number[] | undefined> {
@@ -96,19 +127,33 @@ async function promptResolveConflict(
   conflict: ExecuteConflictPrompt,
   options: CreateExecutePromptsOptions,
 ): Promise<ExecuteConflictDecision | undefined> {
+  const choices = conflict.kind === 'hard-failure'
+    ? [
+        { label: 'Skip for now (default)', value: 'skip' as const },
+        { label: 'Force apply anyway', value: 'continue' as const },
+        { label: 'Delete op', value: 'discard' as const },
+      ]
+    : conflict.kind === 'untracked'
+      ? [
+          { label: 'Skip for now (default)', value: 'skip' as const },
+          { label: 'Continue accepting current remote state', value: 'continue' as const },
+          { label: 'Delete op', value: 'discard' as const },
+        ]
+      : [
+          { label: 'Skip for now (default)', value: 'skip' as const },
+          { label: 'Keep current remote state and stop tracking drift', value: 'keep' as const },
+          { label: 'Keep current remote state and apply now', value: 'continue' as const },
+          { label: 'Delete op', value: 'discard' as const },
+        ]
   const result = await select<ExecuteConflictDecision>({
     message: `${conflict.message}\n${describeCliOperation(op, { tty: true, repo: options.repo })}`,
-    options: [
-      { label: 'Keep op pending (default)', value: 'keep' },
-      { label: 'Continue with current remote state', value: 'continue' },
-      { label: 'Discard op', value: 'discard' },
-    ],
-    initialValue: 'keep',
+    options: choices,
+    initialValue: 'skip',
   })
 
   if (isCancel(result)) {
     cancel('Conflict resolution cancelled')
-    return 'keep'
+    return 'skip'
   }
 
   return result

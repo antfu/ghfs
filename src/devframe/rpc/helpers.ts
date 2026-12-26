@@ -8,13 +8,14 @@ import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { isAbsolute, join, resolve } from 'pathe'
 import { resolveAiSettings } from '../../ai/runtime'
+import { operationSignature } from '../../core/operations'
 import { withProjectWriter } from '../../core/project-writer'
 import { executePendingChanges } from '../../execute'
 import { planPostRunSync } from '../../execute/post-run'
 import { diagnostics } from '../../logger'
 import { GHFS_VERSION } from '../../meta'
 import { forceSyncStorage } from '../../server/force-sync'
-import { buildQueueState } from '../../server/queue-builder'
+import { loadObservedQueueState } from '../../server/queue-reader'
 import { clearQueue } from '../../server/queue-writer'
 import { loadRepoTemplates } from '../../server/repo-templates'
 import { loadUiState } from '../../server/ui-state'
@@ -124,7 +125,7 @@ export async function buildInitialPayload(ctx: ProjectContext): Promise<ProjectI
   const [repo, syncState, queue, uiState, snapshot, repoTemplates] = await Promise.all([
     buildRepoMeta(ctx),
     loadSyncState(ctx.storageDirAbsolute),
-    buildQueueState({
+    loadObservedQueueState({
       storageDirAbsolute: ctx.storageDirAbsolute,
       executeFilePath: ctx.executeFilePath,
     }),
@@ -298,6 +299,20 @@ export async function executeQueue(ctx: ProjectContext, options: ExecuteTriggerO
     return await withProjectWriter(ctx.storageDirAbsolute, async () => {
       const token = await ctx.getToken()
       const selectedIndexes = await resolveSelectedIndexes(ctx, options.entryIds)
+      let conflictDecisions: Record<string, 'discard' | 'keep' | 'continue' | 'skip'> | undefined
+      if (options.conflictDecisions && Object.keys(options.conflictDecisions).length > 0) {
+        const queue = await loadObservedQueueState({
+          storageDirAbsolute: ctx.storageDirAbsolute,
+          executeFilePath: ctx.executeFilePath,
+        })
+        const bySignature: Record<string, 'discard' | 'keep' | 'continue' | 'skip'> = {}
+        for (const entry of queue.entries) {
+          const decision = options.conflictDecisions[entry.id]
+          if (decision)
+            bySignature[operationSignature(entry.op)] = decision
+        }
+        conflictDecisions = bySignature
+      }
       ctx.broadcast.onExecuteStart({ planned: selectedIndexes?.length ?? -1 })
       const result = await executePendingChanges({
         config: ctx.config,
@@ -306,8 +321,8 @@ export async function executeQueue(ctx: ProjectContext, options: ExecuteTriggerO
         executeFilePath: ctx.executeFilePath,
         apply: true,
         nonInteractive: true,
-        continueOnError: options.continueOnError ?? true,
         selectedIndexes,
+        conflictDecisions,
         reporter: {
           onStart(event) {
             ctx.broadcast.onExecuteStart({ planned: event.planned })
@@ -357,7 +372,7 @@ async function resolveSelectedIndexes(
 ): Promise<number[] | undefined> {
   if (!entryIds || entryIds.length === 0)
     return undefined
-  const queue = await buildQueueState({
+  const queue = await loadObservedQueueState({
     storageDirAbsolute: ctx.storageDirAbsolute,
     executeFilePath: ctx.executeFilePath,
   })

@@ -1,6 +1,6 @@
 import type { PendingOp } from './types'
 import { describe, expect, it } from 'vitest'
-import { compressOps } from './compress'
+import { compressOps, compressOpsWithOrigins } from './compress'
 
 describe('compressOps', () => {
   it('returns an empty list unchanged', () => {
@@ -160,16 +160,6 @@ describe('compressOps', () => {
       { action: 'set-title', number: 7, title: 'new title' },
       { action: 'add-labels', number: 7, labels: ['fix'] },
       { action: 'close', number: 7 },
-    ])
-  })
-
-  it('preserves the earliest ifUnchangedSince across merged ops', () => {
-    const ops: PendingOp[] = [
-      { action: 'add-labels', number: 1, labels: ['a'], ifUnchangedSince: '2026-02-01T00:00:00Z' },
-      { action: 'add-labels', number: 1, labels: ['b'], ifUnchangedSince: '2026-01-01T00:00:00Z' },
-    ]
-    expect(compressOps(ops)).toEqual([
-      { action: 'add-labels', number: 1, labels: ['a', 'b'], ifUnchangedSince: '2026-01-01T00:00:00Z' },
     ])
   })
 
@@ -333,5 +323,37 @@ describe('compressOps', () => {
     expect(compressOps(ops)).toEqual([
       { action: 'merge', number: 12, method: 'rebase' },
     ])
+  })
+
+  it('keeps compressed origins disjoint when close-with-comment bodies are split', () => {
+    const ops: PendingOp[] = [
+      { action: 'close-with-comment', number: 1, body: 'A' },
+      { action: 'close-with-comment', number: 1, body: 'B' },
+      { action: 'close-with-comment', number: 1, body: 'C' },
+    ]
+    const compressed = compressOpsWithOrigins(ops)
+    expect(compressed.map(item => item.op)).toEqual([
+      { action: 'add-comment', number: 1, body: 'A' },
+      { action: 'add-comment', number: 1, body: 'B' },
+      { action: 'close-with-comment', number: 1, body: 'C' },
+    ])
+    expect(compressed.map(item => item.origins)).toEqual([[0], [1], [2]])
+
+    const allOrigins = compressed.flatMap(item => item.origins)
+    expect(new Set(allOrigins).size).toBe(allOrigins.length)
+  })
+
+  it('keeps pure close origins with the surviving close op when demoting bundled comments', () => {
+    const ops: PendingOp[] = [
+      { action: 'close', number: 1 },
+      { action: 'close-with-comment', number: 1, body: 'A' },
+      { action: 'close-with-comment', number: 1, body: 'B' },
+    ]
+    const compressed = compressOpsWithOrigins(ops)
+    expect(compressed.map(item => item.op)).toEqual([
+      { action: 'add-comment', number: 1, body: 'A' },
+      { action: 'close-with-comment', number: 1, body: 'B' },
+    ])
+    expect(compressed.map(item => item.origins)).toEqual([[1], [0, 2]])
   })
 })

@@ -1,9 +1,15 @@
+import type { OperationSource } from '../../core/operations'
+import type { DetectedSourceConflictGroup, SourceConflictMatch } from '../../core/source-conflicts'
 import type { PendingOp, PendingSimpleOp } from '../types'
 
 export interface ExecuteLoadResult {
   ops: PendingOp[]
   warnings: string[]
   conflicts?: Map<number, string>
+  conflictByEntry?: Map<number, SourceConflictMatch>
+  conflictGroups?: DetectedSourceConflictGroup[]
+  /** Sources each merged op came from, indexed like `ops`. */
+  originSources?: OperationSource[][]
   writeRemaining: (remainingIndexes: Set<number>) => Promise<void>
 }
 
