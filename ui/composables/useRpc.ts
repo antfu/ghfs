@@ -89,7 +89,27 @@ function ensureClient(): Promise<DevframeRpcClient> {
     const ghfsPort = import.meta.env?.VITE_GHFS_WS_PORT
     if (ghfsPort && meta.websocket && meta.websocket.port == null && meta.websocket.host == null)
       meta.websocket.port = Number(ghfsPort)
+    // `connectDevframe()` stores its connection on `globalThis` for same-origin
+    // frames to inherit. That global is shared with the Vite DevTools / Nuxt
+    // DevTools embedded UI on the same page. If ghfs overwrites it, DevTools
+    // reuses the ghfs connection instead of the DevTools hub, losing its docks
+    // and branding (depending on which side initializes first). Preserve and
+    // restore the DevTools connection around ghfs's own connection setup.
+    const globalKeys = ['__DEVFRAME_CONNECTION__', '__DEVFRAME_CONNECTION_META__'] as const
+    const saved = new Map<string, { present: boolean, value: unknown }>()
+    for (const key of globalKeys) {
+      const target = globalThis as Record<string, unknown>
+      saved.set(key, { present: key in target, value: target[key] })
+    }
     const client = await connectDevframe({ connectionMeta: meta })
+    for (const key of globalKeys) {
+      const entry = saved.get(key)!
+      const target = globalThis as Record<string, unknown>
+      if (entry.present)
+        target[key] = entry.value
+      else
+        delete target[key]
+    }
     // `connectDevframe` builds an empty client RPC host; re-register the
     // ghfs:on* broadcast handlers that the old `createRpcClient` accepted
     // as a function map (one entry per server-side event the UI cares about).
