@@ -1,1 +1,7 @@
 Please refer to https://github.com/antfu/contribute
+
+## Release
+
+`pnpm release` pushes a `v*` tag that starts `.github/workflows/release.yml`. Before the release jobs run, the `gate` job checks every open issue with the tag's gate label: `release-gate` for a stable tag, and `release-gate-prerelease` for a prerelease tag whose version contains a `-` such as `v0.3.0-rc.1`. Any unchecked `- [ ]` task in an issue body fails the workflow and lists the remaining items in the log. Add tasks that must land before the next release to an open issue with the matching label, link the issue or PR for each item, and check or close it when done. No open issue with the matching label means the gate passes. Both gate labels must exist in the repository, and the gate fails when the matching label is missing.
+
+A prerelease tag publishes the npm package under the `next` dist-tag and creates a GitHub prerelease. A stable tag publishes under `latest` and creates a stable GitHub release. Release notes for a stable tag are generated from the commits since the previous stable release, and prerelease notes from the commits since the previous tag. To edit them before tagging, run `pnpm release:notes <version>`. The script opens the generated notes in your editor and saves them to `.github/release-notes/v<version>.md`. Commit that file before `pnpm release`. The release workflow uses the committed file for that tag and falls back to generation when it is missing.
