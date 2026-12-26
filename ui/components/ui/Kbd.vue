@@ -14,7 +14,7 @@ interface Props {
   active?: boolean
   /** Extra tone class on the wrapper. */
   tone?: 'default' | 'muted'
-  /** Only light up while the element with this `data-shortcut` is focused. */
+  /** Only light up while the focused editable element has this `data-shortcut`. */
   focusShortcut?: string
 }
 
