@@ -1,4 +1,5 @@
-import { computed, shallowRef } from 'vue'
+import type { MaybeRefOrGetter } from 'vue'
+import { computed, shallowRef, toValue } from 'vue'
 import { useEventListener } from '@vueuse/core'
 
 const focusedInput = shallowRef<HTMLElement | null>(null)
@@ -10,7 +11,7 @@ function editable(el: EventTarget | null): HTMLElement | null {
   return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable ? el : null
 }
 
-export function useInputFocus(shortcut?: string) {
+export function useInputFocus(shortcut?: MaybeRefOrGetter<string | undefined>) {
   if (typeof document !== 'undefined' && !wired) {
     wired = true
     useEventListener(document, 'focusin', (event: FocusEvent) => {
@@ -20,5 +21,8 @@ export function useInputFocus(shortcut?: string) {
       focusedInput.value = editable(event.relatedTarget)
     })
   }
-  return computed(() => shortcut ? focusedInput.value?.dataset.shortcut === shortcut : !!focusedInput.value)
+  return computed(() => {
+    const target = toValue(shortcut)
+    return target ? focusedInput.value?.dataset.shortcut === target : !!focusedInput.value
+  })
 }

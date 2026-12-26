@@ -123,6 +123,33 @@ test.describe('ui mode smoke', () => {
     expect(errors).toEqual([])
   })
 
+  test('composer shortcut hints follow comment textarea focus', async ({ page }) => {
+    const errors = captureErrors(page)
+    await page.goto(`${BASE}/1`)
+    const composer = page.locator('[data-shortcut="comment-draft"]')
+    const hints = [
+      page.locator('.composer-saved-kbd'),
+      page.locator('.composer-close-kbd'),
+      page.locator('.composer-comment-kbd'),
+    ]
+    for (const hint of hints)
+      await expect(hint).toBeVisible()
+
+    await composer.blur()
+    for (const hint of hints)
+      await expect(hint).toHaveClass(/\bop30\b/)
+
+    await composer.fill('Draft')
+    for (const hint of hints)
+      await expect(hint).not.toHaveClass(/\bop30\b/)
+
+    await composer.blur()
+    for (const hint of hints)
+      await expect(hint).toHaveClass(/\bop30\b/)
+
+    expect(errors).toEqual([])
+  })
+
   test('saved replies in Cards switch to global replies without queuing a close', async ({ page }) => {
     const errors = captureErrors(page)
     await page.goto(`${BASE}/cards`)

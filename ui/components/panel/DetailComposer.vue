@@ -436,7 +436,7 @@ defineExpose({ startEditing, focus })
       >
         <span class="i-ph-chat-circle-text-duotone text-base" />
         <span class="composer-saved-label">Saved replies</span>
-        <UiKbd command="comment.saved-replies" class="composer-saved-kbd" />
+        <UiKbd command="comment.saved-replies" focus-shortcut="comment-draft" class="composer-saved-kbd" />
       </button>
       <span v-if="editingCommentId" class="text-xs color-muted">Editing a queued comment</span>
       <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -461,7 +461,7 @@ defineExpose({ startEditing, focus })
         <span v-if="pending.direction.value === 'reopen'" class="composer-close-label">Cancel reopen</span>
         <span v-else-if="draftHasContent" class="composer-close-label">Close with comment</span>
         <span v-else class="composer-close-label">Close {{ kindLabel }}</span>
-        <UiKbd keys="⌘ ⇧ ↵" tone="muted" class="composer-close-kbd" />
+        <UiKbd keys="⌘ ⇧ ↵" tone="muted" focus-shortcut="comment-draft" class="composer-close-kbd" />
       </button>
       <button
         v-else
@@ -550,7 +550,7 @@ defineExpose({ startEditing, focus })
         <span class="i-octicon-comment-16" />
         <span v-if="editingCommentId" class="composer-comment-label">Update comment</span>
         <span v-else class="composer-comment-label">Comment</span>
-        <UiKbd keys="⌘ ↵" tone="muted" class="composer-comment-kbd" />
+        <UiKbd keys="⌘ ↵" tone="muted" focus-shortcut="comment-draft" class="composer-comment-kbd" />
       </button>
       </div>
     </div>

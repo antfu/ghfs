@@ -14,6 +14,8 @@ interface Props {
   active?: boolean
   /** Extra tone class on the wrapper. */
   tone?: 'default' | 'muted'
+  /** Only light up while the focused editable element has this `data-shortcut`. */
+  focusShortcut?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -22,6 +24,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const inputFocused = useInputFocus()
+const focusedShortcut = useInputFocus(() => props.focusShortcut)
 
 const binding = computed(() => {
   if (!props.command)
@@ -46,7 +49,8 @@ const isActive = computed<boolean>(() => {
 })
 
 const fadeClass = computed(() => {
-  if (!isActive.value || inputFocused.value)
+  const dimmed = props.focusShortcut ? !focusedShortcut.value : inputFocused.value
+  if (!isActive.value || dimmed)
     return 'op30'
   return props.tone === 'muted' ? 'op60' : ''
 })
