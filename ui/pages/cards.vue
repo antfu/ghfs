@@ -51,7 +51,7 @@ if (!isHubMode.value && singleProjectId)
 
 const state = useAppState()
 const isDark = useDark()
-const { upCount } = useQueue()
+const { executableCount, unexecutableCount } = useQueue()
 const { totalCount: hubQueueTotal } = useHubQueue()
 const { currentUser } = useCurrentUser()
 const { ensureLoaded } = useProjectPayload()
@@ -74,7 +74,8 @@ function runTheme() {
 if (!isHubMode.value && singleProjectId)
   ensureLoaded(singleProjectId)
 
-const queueBadge = computed(() => (isHubMode.value ? hubQueueTotal.value : upCount.value))
+const queueBadge = computed(() => (isHubMode.value ? hubQueueTotal.value : executableCount.value))
+const queueBlockedBadge = computed(() => (isHubMode.value ? 0 : unexecutableCount.value))
 
 const currentCard = cards.currentCard
 watch(currentCard, (card) => {
@@ -268,6 +269,10 @@ async function doDismiss() {
               v-if="queueBadge > 0"
               class="absolute -top-1 -right-1 badge-color-green !px-1 !py-0 font-mono tabular-nums text-[0.625rem] leading-none min-w-4 h-4 justify-center"
             >{{ queueBadge }}</span>
+            <span
+              v-if="queueBlockedBadge > 0"
+              class="absolute -top-1 -left-1 badge-color-red !px-1 !py-0 font-mono tabular-nums text-[0.625rem] leading-none min-w-4 h-4 justify-center"
+            >{{ queueBlockedBadge }}</span>
           </template>
         </UiIconButton>
       </UiWithCommand>

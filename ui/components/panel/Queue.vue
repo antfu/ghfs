@@ -4,11 +4,13 @@ import type { QueueEntry } from '#ghfs/server-types'
 import type { SyncItemState } from '../../../src/types/sync-state'
 import { useActiveProjectId, useAppState } from '../../composables/useAppState'
 import { useOnlineState } from '../../composables/useOnlineState'
-import { useProjectPayload } from '../../composables/useProjectPayload'
 import { useQueue } from '../../composables/useQueue'
 import { useRpc } from '../../composables/useRpc'
 import DisplayItemStateIcon from '../display/ItemStateIcon.vue'
+import ExtractionCard from '../queue/ExtractionCard.vue'
 import QueueEntryCard from '../queue/EntryCard.vue'
+import QueueSection from '../queue/QueueSection.vue'
+import SourceConflictCard from '../queue/SourceConflictCard.vue'
 import UiEmptyState from '../ui/EmptyState.vue'
 import UiIconButton from '../ui/IconButton.vue'
 import UiKbd from '../ui/Kbd.vue'
@@ -26,27 +28,19 @@ interface Group {
 const activeId = useActiveProjectId()
 const state = useAppState()
 const rpc = useRpc()
-const { entries, extractions } = useQueue()
+const { entries, extractions, executableEntries: visibleEntries } = useQueue()
 const { offline } = useOnlineState()
 
 const warnings = computed<string[]>(() => state.payload.value?.queue.warnings ?? [])
+const sourceConflicts = computed(() => state.payload.value?.queue.sourceConflicts ?? [])
 const hasToken = computed<boolean>(() => state.payload.value?.repo.hasToken ?? false)
 const clearDialogOpen = ref(false)
-
-const executeConfirmOpen = computed({
-  get() {
-    return state.executeConfirmOpen.value
-  },
-  set(value: boolean) {
-    state.executeConfirmOpen.value = value
-  },
-})
 
 const groups = computed<Group[]>(() => {
   const items = state.payload.value?.syncState.items ?? {}
   const byNumber = new Map<number, Group>()
   const repoEntries: QueueEntry[] = []
-  for (const entry of entries.value) {
+  for (const entry of visibleEntries.value) {
     const op = entry.op
     if (!('number' in op) || typeof op.number !== 'number') {
       repoEntries.push(entry)
@@ -96,7 +90,19 @@ async function remove(entry: QueueEntry) {
 async function confirmExtraction(candidate: NonNullable<typeof extractions.value>[number]) {
   state.setError(null)
   try {
-    await rpc.$call('ghfs:confirm-mirror-extraction', activeId.value ?? '__default__', candidate)
+    const queue = await rpc.$call('ghfs:confirm-mirror-extraction', activeId.value ?? '__default__', candidate)
+    state.patchQueue(queue)
+  }
+  catch (error) {
+    state.setError(`${(error as Error).message}`)
+  }
+}
+
+async function discardExtraction(candidate: NonNullable<typeof extractions.value>[number]) {
+  state.setError(null)
+  try {
+    const queue = await rpc.$call('ghfs:discard-mirror-extraction', activeId.value ?? '__default__', candidate)
+    state.patchQueue(queue)
   }
   catch (error) {
     state.setError(`${(error as Error).message}`)
@@ -111,31 +117,6 @@ async function confirmClear() {
   }
   catch (error) {
     state.setError(`${(error as Error).message}`)
-  }
-}
-
-async function confirmExecute() {
-  executeConfirmOpen.value = false
-  if (offline.value)
-    return
-  const ids = entries.value.map(e => e.id)
-  if (ids.length === 0)
-    return
-  state.setError(null)
-  state.setExecuting(true)
-  try {
-    const result = await rpc.$call('ghfs:execute-queue', activeId.value ?? '__default__', { entryIds: ids, continueOnError: true })
-    const labelChanged = result.details.some(detail => detail.status === 'applied' && (
-      detail.action === 'create-label'
-      || detail.action === 'update-label'
-      || detail.action === 'delete-label'
-    ))
-    if (labelChanged)
-      await useProjectPayload().loadInitial(activeId.value ?? '__default__')
-  }
-  catch (error) {
-    state.setError(`Execute failed: ${(error as Error).message}`)
-    state.setExecuting(false)
   }
 }
 </script>
@@ -176,34 +157,63 @@ async function confirmExecute() {
         </UiWithCommand>
       </header>
 
-      <div v-if="warnings.length" class="px-4 py-2 bg-yellow-500/10 border-b border-base text-xs color-muted">
-        <div v-for="(w, i) in warnings" :key="i" class="flex items-start gap-2 py-0.5">
-          <span class="i-ph-warning-duotone mt-0.5 flex-none color-yellow-600" />
-          <span>{{ w }}</span>
-        </div>
-      </div>
-
-      <div v-if="extractions.length" class="px-4 py-2 bg-blue-500/10 border-b border-base text-xs">
-        <div class="font-medium mb-1">Mirror edits need confirmation</div>
-        <div v-for="candidate in extractions" :key="candidate.id" class="flex items-start gap-2 py-0.5">
-          <span class="i-ph-pencil-duotone mt-0.5 flex-none color-blue-600" />
-          <div class="flex-1 min-w-0">
-            <div class="truncate">#{{ candidate.number }} {{ candidate.action === 'set-body' ? 'body edit' : 'new comment' }}</div>
-            <div class="color-muted truncate">{{ candidate.body }}</div>
-          </div>
-          <button class="btn-action-sm" @click="confirmExtraction(candidate)">Add to queue</button>
-        </div>
-      </div>
-
       <div class="flex-1 overflow-y-auto">
-        <UiEmptyState
-          v-if="entries.length === 0"
-          icon="i-octicon-inbox-16"
-          title="No operations queued"
-          message="Open an item and use the footer actions to queue close/reopen/comment."
-        />
-        <div v-else class="divide-y divide-#8882">
-          <section v-for="group in groups" :key="group.key" class="flex flex-col">
+        <div class="divide-y divide-#8882">
+          <QueueSection
+            v-if="warnings.length"
+            title="Warnings"
+            icon="i-ph-warning-duotone"
+            :count="warnings.length"
+            icon-class="color-yellow-600 dark:color-yellow-400"
+            data-testid="queue-warnings"
+          >
+            <p v-for="(w, i) in warnings" :key="i" class="text-xs color-muted flex items-start gap-2">
+              <span class="i-ph-warning-duotone mt-0.5 flex-none color-yellow-600" />
+              <span class="break-words">{{ w }}</span>
+            </p>
+          </QueueSection>
+
+          <QueueSection
+            v-if="sourceConflicts.length"
+            title="Source conflicts"
+            icon="i-ph-warning-octagon-duotone"
+            :count="sourceConflicts.length"
+            icon-class="color-red-600 dark:color-red-400"
+            data-testid="source-conflict-block"
+          >
+            <SourceConflictCard
+              v-for="group in sourceConflicts"
+              :key="group.id"
+              :group="group"
+              :project-id="activeId ?? undefined"
+              @resolved="state.patchQueue($event)"
+            />
+          </QueueSection>
+
+          <QueueSection
+            v-if="extractions.length"
+            title="Mirror edits"
+            icon="i-ph-pencil-duotone"
+            :count="extractions.length"
+            icon-class="color-blue-600 dark:color-blue-400"
+            data-testid="mirror-extractions-block"
+          >
+            <ExtractionCard
+              v-for="candidate in extractions"
+              :key="candidate.id"
+              :candidate="candidate"
+              @confirm="confirmExtraction(candidate)"
+              @discard="discardExtraction(candidate)"
+            />
+          </QueueSection>
+
+          <UiEmptyState
+            v-if="entries.length === 0"
+            icon="i-octicon-inbox-16"
+            title="No operations queued"
+            message="Open an item and use the footer actions to queue close/reopen/comment."
+          />
+          <section v-for="group in groups" v-else :key="group.key" class="flex flex-col">
             <div
               v-if="group.repoLevel"
               class="flex items-start gap-2 px-4 py-2 bg-#8881 text-left"
@@ -244,7 +254,7 @@ async function confirmExecute() {
                 </div>
               </div>
             </button>
-            <ul class="flex flex-col gap-2 px-4 py-3 pl-8">
+            <ul class="flex flex-col gap-2 px-4 py-3">
               <li
                 v-for="entry in group.entries"
                 :key="entry.id"
@@ -266,12 +276,12 @@ async function confirmExecute() {
         <UiWithCommand v-slot="{ execute, disabled }" command="action.execute" :show-kbd="false">
           <button
             class="btn-primary text-sm"
-            :disabled="entries.length === 0 || state.executing.value || !hasToken || offline || disabled"
+            :disabled="visibleEntries.length === 0 || state.executing.value || !hasToken || offline || disabled"
             :title="offline ? 'Offline — execute paused' : (!hasToken ? 'No GitHub token available' : undefined)"
             @click="execute"
           >
             <span :class="state.executing.value ? 'i-octicon-sync-16 animate-spin' : 'i-ph-play-duotone'" />
-            <span>Execute {{ entries.length }} op{{ entries.length === 1 ? '' : 's' }}</span>
+            <span>Execute {{ visibleEntries.length }} op{{ visibleEntries.length === 1 ? '' : 's' }}</span>
             <UiKbd command="action.execute" tone="muted" />
           </button>
         </UiWithCommand>
@@ -294,26 +304,6 @@ async function confirmExecute() {
     <template #footer>
       <button class="btn-action-sm" @click="clearDialogOpen = false">Cancel</button>
       <button class="btn-primary text-sm" @click="confirmClear">Clear</button>
-    </template>
-  </UiModal>
-
-  <UiModal
-    v-model:open="executeConfirmOpen"
-    icon="i-ph-play-duotone"
-    width="w-[min(92vw,30rem)]"
-    :title="`Execute ${entries.length} operation${entries.length === 1 ? '' : 's'}?`"
-  >
-    <div class="px-5 py-4">
-      <p class="text-sm color-muted">
-        These changes will be applied to GitHub immediately. This cannot be undone from here — you'll need to revert on GitHub if needed.
-      </p>
-    </div>
-    <template #footer>
-      <button class="btn-action-sm" @click="executeConfirmOpen = false">Cancel</button>
-      <button class="btn-primary text-sm" :disabled="state.executing.value" @click="confirmExecute">
-        <span class="i-ph-play-duotone" />
-        Execute
-      </button>
     </template>
   </UiModal>
 </template>

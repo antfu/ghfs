@@ -43,7 +43,6 @@ export interface WhenContext extends Record<string, unknown> {
   helpOpen: boolean
   labelEditorOpen: boolean
   queueOpen: boolean
-  executeConfirmOpen: boolean
   hubSettingsOpen: boolean
   hubQueueDrawerOpen: boolean
   hubExecuteAllConfirmOpen: boolean
@@ -98,7 +97,6 @@ export function useWhenContext(): ComputedRef<WhenContext> {
     const helpOpen = ui.helpOpen.value
     const labelEditorOpen = ui.labelEditorOpen.value
     const queueOpen = state.value.queueOpen.value
-    const executeConfirmOpen = state.value.executeConfirmOpen.value
     const hubSettingsOpen = hubUi.settingsOpen.value
     const hubQueueDrawerOpen = hubUi.queueDrawerOpen.value
     const hubExecuteAllConfirmOpen = hubUi.executeAllConfirmOpen.value
@@ -136,7 +134,6 @@ export function useWhenContext(): ComputedRef<WhenContext> {
       helpOpen,
       labelEditorOpen,
       queueOpen,
-      executeConfirmOpen,
       hubSettingsOpen,
       hubQueueDrawerOpen,
       hubExecuteAllConfirmOpen,
@@ -149,7 +146,6 @@ export function useWhenContext(): ComputedRef<WhenContext> {
       // Escape via closeOnEscape, so propagating Escape to panel.close (which
       // would fall through to closing the queue etc.) just causes conflicts.
       anyOverlayOpen: helpOpen || labelEditorOpen || queueOpen
-        || executeConfirmOpen
         || hubSettingsOpen || hubQueueDrawerOpen
         || hubExecuteAllConfirmOpen,
       onCardsPage,

@@ -6,7 +6,9 @@ import { useHubQueue } from '../../composables/useHubQueue'
 import { useOnlineState } from '../../composables/useOnlineState'
 import { useRpc } from '../../composables/useRpc'
 import DisplayProjectIcon from '../display/ProjectIcon.vue'
+import ExtractionCard from '../queue/ExtractionCard.vue'
 import QueueEntryCard from '../queue/EntryCard.vue'
+import SourceConflictCard from '../queue/SourceConflictCard.vue'
 import UiEmptyState from '../ui/EmptyState.vue'
 
 const hubQueue = useHubQueue()
@@ -17,6 +19,10 @@ const { offline } = useOnlineState()
 
 function openItem(repo: string, number: number) {
   router.push(`/${repo}/${number}`)
+}
+
+function visibleEntries(entries: QueueEntry[]): QueueEntry[] {
+  return entries.filter(entry => !entry.sourceConflict)
 }
 
 async function remove(projectId: string, entry: QueueEntry) {
@@ -34,6 +40,17 @@ async function confirmExtraction(projectId: string, candidate: MirrorExtractionC
   state.setError(null)
   try {
     await rpc.$call('ghfs:confirm-mirror-extraction', projectId, candidate)
+    await hubQueue.load()
+  }
+  catch (error) {
+    state.setError(`${(error as Error).message}`)
+  }
+}
+
+async function discardExtraction(projectId: string, candidate: MirrorExtractionCandidate) {
+  state.setError(null)
+  try {
+    await rpc.$call('ghfs:discard-mirror-extraction', projectId, candidate)
     await hubQueue.load()
   }
   catch (error) {
@@ -80,20 +97,37 @@ async function confirmExtraction(projectId: string, candidate: MirrorExtractionC
           <span>{{ w }}</span>
         </div>
       </div>
-      <div v-if="group.queue.extractions?.length" class="mx-4 mt-3 rounded-md bg-blue-500/10 px-3 py-2 text-xs">
-        <div class="font-medium mb-1">Mirror edits need confirmation</div>
-        <div v-for="candidate in group.queue.extractions" :key="candidate.id" class="flex items-start gap-2 py-0.5">
-          <span class="i-ph-pencil-duotone mt-0.5 flex-none color-blue-600" />
-          <div class="flex-1 min-w-0">
-            <div class="truncate">#{{ candidate.number }} {{ candidate.action === 'set-body' ? 'body edit' : 'new comment' }}</div>
-            <div class="color-muted truncate">{{ candidate.body }}</div>
-          </div>
-          <button class="btn-action-sm" @click="confirmExtraction(group.projectId, candidate)">Add to queue</button>
+      <div v-if="group.queue.sourceConflicts?.length" class="mx-4 mt-3 flex flex-col gap-2" data-testid="hub-source-conflict-block">
+        <div class="px-1 flex items-center gap-2 text-xs font-medium">
+          <span class="i-ph-warning-octagon-duotone color-red-600 dark:color-red-400" />
+          <span>Source conflicts</span>
+          <span class="ml-auto font-mono color-muted tabular-nums">{{ group.queue.sourceConflicts.length }}</span>
         </div>
+        <SourceConflictCard
+          v-for="conflict in group.queue.sourceConflicts"
+          :key="conflict.id"
+          :group="conflict"
+          :project-id="group.projectId"
+          @resolved="hubQueue.load()"
+        />
+      </div>
+      <div v-if="group.queue.extractions?.length" class="mx-4 mt-3 flex flex-col gap-2" data-testid="hub-mirror-extractions-block">
+        <div class="px-1 flex items-center gap-2 text-xs font-medium">
+          <span class="i-ph-pencil-duotone color-blue-600 dark:color-blue-400" />
+          <span>Mirror edits</span>
+          <span class="ml-auto font-mono color-muted tabular-nums">{{ group.queue.extractions.length }}</span>
+        </div>
+        <ExtractionCard
+          v-for="candidate in group.queue.extractions"
+          :key="candidate.id"
+          :candidate="candidate"
+          @confirm="confirmExtraction(group.projectId, candidate)"
+          @discard="discardExtraction(group.projectId, candidate)"
+        />
       </div>
       <ul class="flex flex-col gap-2 px-4 py-3">
         <li
-          v-for="entry in group.queue.entries"
+          v-for="entry in visibleEntries(group.queue.entries)"
           :key="entry.id"
           class="group cursor-pointer"
           data-testid="hub-queue-entry"
@@ -105,6 +139,7 @@ async function confirmExtraction(projectId: string, candidate: MirrorExtractionC
             :project-id="group.projectId"
             :show-number="true"
             @remove="remove(group.projectId, $event)"
+            @kept="hubQueue.load()"
           />
         </li>
       </ul>
