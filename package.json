@@ -49,6 +49,7 @@
     "coverage": "vitest run --coverage",
     "lint": "eslint",
     "release": "bumpp",
+    "release:notes": "tsx scripts/release-notes.ts",
     "prepublishOnly": "pnpm run build",
     "play": "cd playgrounds/ni && tsx ../../src/cli.ts",
     "prepare": "git submodule update --init --recursive && simple-git-hooks && skills-npm"

@@ -6,10 +6,148 @@ on:
       - 'v*'
 
 jobs:
+  # Finds open issues with the tag's gate label (`release-gate` for stable tags,
+  # `release-gate-prerelease` for prerelease tags) by label, not by number, and
+  # fails while any task item in their body is unchecked. Close the issue, or
+  # check every item, to let a release through.
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: read
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const tag = process.env.GITHUB_REF_NAME
+              ?? context.ref.replace(/^refs\/tags\//, '')
+            const prerelease = tag.includes('-')
+            const label = prerelease
+              ? 'release-gate-prerelease'
+              : 'release-gate'
+            try {
+              await github.rest.issues.getLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: label,
+              })
+            }
+            catch (error) {
+              if (error.status === 404) {
+                core.setFailed(`Missing label "${label}"`)
+                return
+              }
+              throw error
+            }
+            const issues = await github.paginate(
+              github.rest.issues.listForRepo,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                labels: label,
+                state: 'open',
+                per_page: 100,
+              },
+            )
+            const open = issues.filter(issue => !issue.pull_request)
+            if (!open.length) {
+              core.info(`No open issue labeled "${label}".`)
+              return
+            }
+
+            const unchecked = []
+            for (const issue of open) {
+              const pending = []
+              let fenced = false
+              for (const line of (issue.body ?? '').split(/\r?\n/)) {
+                if (/^\s*(?:```|~~~)/.test(line)) {
+                  fenced = !fenced
+                  continue
+                }
+                if (fenced)
+                  continue
+                const task = /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s*(.*)$/
+                const match = line.match(task)
+                if (match)
+                  pending.push(match[1].trim() || '(empty task)')
+              }
+              if (pending.length) {
+                const items = pending
+                  .map(item => `  - [ ] ${item}`)
+                  .join('\n')
+                unchecked.push(
+                  `- ${issue.title} (${issue.html_url})\n${items}`,
+                )
+              }
+            }
+
+            if (unchecked.length) {
+              const list = unchecked.join('\n')
+              core.setFailed(`Unchecked tasks in ${label} issues:\n${list}`)
+            } else {
+              const count = open.length
+              core.info(
+                `All items checked in ${count} open issue(s) `
+                + `labeled "${label}".`,
+              )
+            }
+
+  # Writes the GitHub release before `release`, which only publishes.
+  # Uses `.github/release-notes/<tag>.md` when committed. Otherwise
+  # changeloggithub lists feat, fix and perf commits. The thanks
+  # sections cover every author of the range.
+  notes:
+    needs: gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: Write the release notes
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*)
+              prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^")
+              ;;
+            *)
+              prev=$(git describe --tags --exclude='*-*' \
+                --abbrev=0 "$GITHUB_REF_NAME^")
+              ;;
+          esac
+          custom=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$custom" ]; then
+            cp "$custom" notes.md
+          else
+            pnpm dlx changelogithub --contributors \
+              --from "$prev" --to "$GITHUB_REF_NAME" --output notes.md
+          fi
+          node scripts/release-thanks.mjs notes.md "$prev" "$GITHUB_REF_NAME"
+          args=(--title "$GITHUB_REF_NAME" --notes-file notes.md)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}"
+
   release:
+    needs: [gate, notes]
     uses: sxzz/workflows/.github/workflows/release.yml@v1
     with:
+      github-release: false
       publish: true
+      # Prerelease tags publish under npm's `next` dist-tag.
+      tag: ${{ contains(github.ref_name, '-') && 'next' || '' }}
+      # Build before publishing so the UI bundle exists when files are packed.
+      build: pnpm build
     permissions:
       contents: write
       id-token: write
