@@ -10,11 +10,37 @@ export interface PendingOpAiOrigin {
   confidence: Record<string, number>
 }
 
+export interface OperationBaselineItem {
+  title?: string
+  state?: 'open' | 'closed'
+  labels?: string[]
+  assignees?: string[]
+  milestone?: string | null
+  updatedAt?: string
+  isDraft?: boolean
+  merged?: boolean
+}
+
+export interface OperationBaselineReference {
+  number: number
+  updatedAt?: string
+  state?: 'open' | 'closed'
+  merged?: boolean
+  isDraft?: boolean
+}
+
+export interface OperationBaseline {
+  capturedAt: string
+  item?: OperationBaselineItem
+  references?: OperationBaselineReference[]
+}
+
 export interface PendingOpBase {
   number: number
   action: ActionName
   ifUnchangedSince?: string
   origin?: PendingOpAiOrigin
+  baseline?: OperationBaseline
 }
 
 export interface PendingTitleOp extends PendingOpBase {
@@ -97,6 +123,12 @@ export interface PendingReviewOp extends PendingOpBase {
   body?: string
 }
 
+export interface PendingReviewReplyOp extends PendingOpBase {
+  action: 'reply-review-comment'
+  commentId: number
+  body: string
+}
+
 export type MergeMethod = 'squash' | 'merge' | 'rebase'
 
 export interface PendingMergeOp extends PendingOpBase {
@@ -120,6 +152,7 @@ export type PendingOp
     | PendingLockOp
     | PendingReviewersOp
     | PendingReviewOp
+    | PendingReviewReplyOp
     | PendingMergeOp
     | PendingReactionOp
     | PendingRepoLabelOp
@@ -138,11 +171,12 @@ export const PR_ONLY_ACTIONS: ActionName[] = [
   'approve',
   'request-changes',
   'review-comment',
+  'reply-review-comment',
   'merge',
   'enqueue-merge',
 ]
 
-export const ACTIONS_WITH_BODY: ActionName[] = ['set-body', 'add-comment', 'close-with-comment', 'approve', 'request-changes', 'review-comment']
+export const ACTIONS_WITH_BODY: ActionName[] = ['set-body', 'add-comment', 'close-with-comment', 'approve', 'request-changes', 'review-comment', 'reply-review-comment']
 export const ACTIONS_WITH_LABELS: ActionName[] = ['add-labels', 'remove-labels', 'set-labels']
 export const ACTIONS_WITH_ASSIGNEES: ActionName[] = ['add-assignees', 'remove-assignees', 'set-assignees']
 export const ACTIONS_WITH_REVIEWERS: ActionName[] = ['request-reviewers', 'remove-reviewers']

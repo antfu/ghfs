@@ -1,4 +1,4 @@
-import type { MergeMethod, PendingItemOp, PendingLabelsOp, PendingLockOp, PendingMergeOp, PendingOp, PendingOpAiOrigin, PendingReactionOp, PendingRepoLabelOp, PendingReviewOp, PendingUpdateLabelOp } from './types'
+import type { MergeMethod, OperationBaseline, PendingItemOp, PendingLabelsOp, PendingLockOp, PendingMergeOp, PendingOp, PendingOpAiOrigin, PendingReactionOp, PendingRepoLabelOp, PendingReviewOp, PendingUpdateLabelOp } from './types'
 import { isRepoLabelOp } from './types'
 
 type LockReason = PendingLockOp['reason']
@@ -48,12 +48,16 @@ interface ItemState {
   milestone: { set: string | number } | 'clear' | null
   lock: { lock: true, reason?: LockReason } | { lock: false } | null
   draft: 'draft' | 'ready' | null
+  /** Standalone review-thread replies, deduped by target and body. */
+  reviewReplies: Array<{ commentId: number, body: string }>
   /** Last-write-wins review submission for this PR. */
   review: ReviewChange | null
   /** Last-write-wins merge submission for this PR. */
   merge: MergeChange | null
   /** Earliest ifUnchangedSince across all ops in the group (most conservative). */
   ifUnchangedSince: string | undefined
+  /** Earliest baseline snapshot across ops in the group. */
+  baseline: OperationBaseline | undefined
 }
 
 function createEmptyState(): ItemState {
@@ -68,9 +72,11 @@ function createEmptyState(): ItemState {
     milestone: null,
     lock: null,
     draft: null,
+    reviewReplies: [],
     review: null,
     merge: null,
     ifUnchangedSince: undefined,
+    baseline: undefined,
   }
 }
 
@@ -91,6 +97,20 @@ function mergeAiOrigin(current: PendingOpAiOrigin | null, next: PendingOpAiOrigi
   return { kind: 'ai', model: next.model, confidence: { ...current?.confidence, ...next.confidence } }
 }
 
+function mergeBaseline(current: OperationBaseline | undefined, next: OperationBaseline | undefined): OperationBaseline | undefined {
+  if (!next)
+    return current
+  if (!current)
+    return next
+  const currentTime = Date.parse(current.capturedAt)
+  const nextTime = Date.parse(next.capturedAt)
+  if (Number.isNaN(currentTime))
+    return next
+  if (Number.isNaN(nextTime))
+    return current
+  return nextTime < currentTime ? next : current
+}
+
 function mergeIfUnchangedSince(current: string | undefined, next: string | undefined): string | undefined {
   if (!next)
     return current
@@ -106,6 +126,7 @@ function mergeIfUnchangedSince(current: string | undefined, next: string | undef
 
 function applyOp(state: ItemState, op: PendingItemOp): void {
   state.ifUnchangedSince = mergeIfUnchangedSince(state.ifUnchangedSince, op.ifUnchangedSince)
+  state.baseline = mergeBaseline(state.baseline, op.baseline)
 
   switch (op.action) {
     case 'close': {
@@ -258,6 +279,11 @@ function applyOp(state: ItemState, op: PendingItemOp): void {
       state.review = { action: op.action, body: op.body }
       break
     }
+    case 'reply-review-comment': {
+      if (!state.reviewReplies.some(reply => reply.commentId === op.commentId && reply.body === op.body))
+        state.reviewReplies.push({ commentId: op.commentId, body: op.body })
+      break
+    }
     case 'merge': {
       state.merge = {
         kind: 'merge',
@@ -286,7 +312,15 @@ function withLabelOrigin(op: PendingLabelsOp, origin: PendingOpAiOrigin | null):
 
 function emit(number: number, state: ItemState): PendingOp[] {
   const ifUnchangedSince = state.ifUnchangedSince
-  const withBase = <T extends PendingOp>(op: T): T => (ifUnchangedSince ? { ...op, ifUnchangedSince } : op)
+  const baseline = state.baseline
+  const withBase = <T extends PendingOp>(op: T): T => {
+    let next: T = op
+    if (ifUnchangedSince)
+      next = { ...next, ifUnchangedSince }
+    if (baseline)
+      next = { ...next, baseline }
+    return next
+  }
   const out: PendingOp[] = []
 
   if (state.title != null)
@@ -333,6 +367,9 @@ function emit(number: number, state: ItemState): PendingOp[] {
   for (const body of state.extraComments)
     out.push(withBase({ action: 'add-comment', number, body }))
 
+  for (const reply of state.reviewReplies)
+    out.push(withBase({ action: 'reply-review-comment', number, commentId: reply.commentId, body: reply.body }))
+
   if (state.review) {
     const reviewOp: PendingReviewOp = {
       action: state.review.action,
@@ -377,7 +414,7 @@ function emit(number: number, state: ItemState): PendingOp[] {
 }
 
 /**
- * Compress a list of pending ops by merging/cancelling redundant ones per-item.
+ * Compress a list of pending ops by merging/cancelling redundant ones per item.
  *
  * - `close` + `reopen` cancel each other.
  * - `close-with-comment("a")` + `close-with-comment("b")` keeps "b" bundled and demotes "a" to a standalone add-comment.

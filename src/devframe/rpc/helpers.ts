@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { isAbsolute, join, resolve } from 'pathe'
 import { resolveAiSettings } from '../../ai/runtime'
+import { withProjectWriter } from '../../core/project-writer'
 import { executePendingChanges } from '../../execute'
 import { planPostRunSync } from '../../execute/post-run'
 import { diagnostics } from '../../logger'
@@ -275,12 +276,14 @@ export async function forceSync(ctx: ProjectContext): Promise<SyncSummary> {
     throw diagnostics.GHFS0201()
   syncRunning.add(ctx.id)
   try {
-    await clearQueue({
-      storageDirAbsolute: ctx.storageDirAbsolute,
-      executeFilePath: ctx.executeFilePath,
+    return await withProjectWriter(ctx.storageDirAbsolute, async () => {
+      await clearQueue({
+        storageDirAbsolute: ctx.storageDirAbsolute,
+        executeFilePath: ctx.executeFilePath,
+      })
+      await forceSyncStorage(ctx.storageDirAbsolute)
+      return runSyncWithReporter(ctx, { full: true })
     })
-    await forceSyncStorage(ctx.storageDirAbsolute)
-    return await runSyncWithReporter(ctx, { full: true })
   }
   finally {
     syncRunning.delete(ctx.id)
@@ -292,54 +295,56 @@ export async function executeQueue(ctx: ProjectContext, options: ExecuteTriggerO
     throw diagnostics.GHFS0201()
   executeRunning.add(ctx.id)
   try {
-    const token = await ctx.getToken()
-    const selectedIndexes = await resolveSelectedIndexes(ctx, options.entryIds)
-    ctx.broadcast.onExecuteStart({ planned: selectedIndexes?.length ?? -1 })
-    const result = await executePendingChanges({
-      config: ctx.config,
-      repo: ctx.repo,
-      token,
-      executeFilePath: ctx.executeFilePath,
-      apply: true,
-      nonInteractive: true,
-      continueOnError: options.continueOnError ?? true,
-      selectedIndexes,
-      reporter: {
-        onStart(event) {
-          ctx.broadcast.onExecuteStart({ planned: event.planned })
+    return await withProjectWriter(ctx.storageDirAbsolute, async () => {
+      const token = await ctx.getToken()
+      const selectedIndexes = await resolveSelectedIndexes(ctx, options.entryIds)
+      ctx.broadcast.onExecuteStart({ planned: selectedIndexes?.length ?? -1 })
+      const result = await executePendingChanges({
+        config: ctx.config,
+        repo: ctx.repo,
+        token,
+        executeFilePath: ctx.executeFilePath,
+        apply: true,
+        nonInteractive: true,
+        continueOnError: options.continueOnError ?? true,
+        selectedIndexes,
+        reporter: {
+          onStart(event) {
+            ctx.broadcast.onExecuteStart({ planned: event.planned })
+          },
+          onProgress(event) {
+            ctx.broadcast.onExecuteProgress({
+              completed: event.completed,
+              planned: event.planned,
+              applied: event.applied,
+              failed: event.failed,
+              detail: event.detail,
+            })
+          },
+          onComplete(event) {
+            ctx.broadcast.onExecuteComplete(event.result)
+          },
+          onError(event) {
+            const message = event.error instanceof Error ? event.error.message : String(event.error)
+            ctx.broadcast.onExecuteError(message)
+          },
         },
-        onProgress(event) {
-          ctx.broadcast.onExecuteProgress({
-            completed: event.completed,
-            planned: event.planned,
-            applied: event.applied,
-            failed: event.failed,
-            detail: event.detail,
-          })
-        },
-        onComplete(event) {
-          ctx.broadcast.onExecuteComplete(event.result)
-        },
-        onError(event) {
-          const message = event.error instanceof Error ? event.error.message : String(event.error)
-          ctx.broadcast.onExecuteError(message)
-        },
-      },
+      })
+
+      try {
+        await appendExecutionResult(ctx.storageDirAbsolute, result)
+        const syncState = await loadSyncState(ctx.storageDirAbsolute)
+        const syncPlan = planPostRunSync(result, syncState)
+        if (syncPlan.numbers.length > 0 || syncPlan.refreshRepository)
+          await runSyncWithReporter(ctx, { numbers: syncPlan.numbers })
+      }
+      catch (syncError) {
+        const message = syncError instanceof Error ? syncError.message : String(syncError)
+        ctx.broadcast.onSyncError(message)
+      }
+
+      return result
     })
-
-    try {
-      await appendExecutionResult(ctx.storageDirAbsolute, result)
-      const syncState = await loadSyncState(ctx.storageDirAbsolute)
-      const syncPlan = planPostRunSync(result, syncState)
-      if (syncPlan.numbers.length > 0 || syncPlan.refreshRepository)
-        await runSyncWithReporter(ctx, { numbers: syncPlan.numbers })
-    }
-    catch (syncError) {
-      const message = syncError instanceof Error ? syncError.message : String(syncError)
-      ctx.broadcast.onSyncError(message)
-    }
-
-    return result
   }
   finally {
     executeRunning.delete(ctx.id)

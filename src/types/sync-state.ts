@@ -37,6 +37,21 @@ export interface SyncItemCanonicalData {
   reviewComments?: ProviderReviewComment[]
 }
 
+export interface MirrorBaselineFields {
+  title: string
+  state: IssueState
+  labels: string[]
+  assignees: string[]
+  milestone: string | null
+}
+
+export interface MirrorBaseline {
+  version: 1
+  description: string
+  comments: string
+  fields?: MirrorBaselineFields
+}
+
 export interface SyncItemState {
   number: number
   kind: IssueKind
@@ -46,6 +61,7 @@ export interface SyncItemState {
   filePath: string
   patchPath?: string
   data: SyncItemCanonicalData
+  mirrorBaseline?: MirrorBaseline
 }
 
 export interface SyncState {

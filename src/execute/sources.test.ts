@@ -25,7 +25,7 @@ describe('loadExecuteSources', () => {
     ].join('\n'), 'utf8')
 
     const loaded = await loadExecuteSources(join(dir, 'execute.yml'))
-    expect(loaded.ops).toEqual([
+    expect(loaded.ops).toMatchObject([
       { action: 'close', number: 1 },
       { action: 'reopen', number: 2 },
       { action: 'reopen', number: 3 },
@@ -46,7 +46,7 @@ describe('loadExecuteSources', () => {
     ].join('\n'), 'utf8')
 
     const loaded = await loadExecuteSources(join(dir, 'execute.yml'))
-    expect(loaded.ops).toEqual([
+    expect(loaded.ops).toMatchObject([
       { action: 'close', number: 1 },
     ])
     expect(loaded.warnings).toHaveLength(2)
@@ -82,7 +82,7 @@ describe('loadExecuteSources', () => {
     ].join('\n'), 'utf8')
 
     const loaded = await loadExecuteSources(join(dir, 'execute.yml'))
-    expect(loaded.ops).toEqual([
+    expect(loaded.ops).toMatchObject([
       { action: 'close', number: 10 },
       { action: 'close', number: 11 },
     ])
@@ -112,7 +112,7 @@ describe('loadExecuteSources', () => {
     await writeFile(join(dir, 'execute.md'), '', 'utf8')
 
     const loaded = await loadExecuteSources(join(dir, 'execute.yml'))
-    expect(loaded.ops).toEqual([
+    expect(loaded.ops).toMatchObject([
       { action: 'close', number: 10 },
       { action: 'add-labels', number: 11, labels: ['bug'] },
     ])
@@ -123,7 +123,7 @@ describe('loadExecuteSources', () => {
     expect(rewritten).not.toContain('action: add-labels')
   })
 
-  it('loads per-item actions from markdown frontmatter differences', async () => {
+  it('loads mirror actions from markdown frontmatter differences', async () => {
     const dir = await createTempDir()
     await writeFile(join(dir, 'execute.yml'), '[]\n', 'utf8')
     await writeFile(join(dir, 'execute.md'), '', 'utf8')
@@ -145,7 +145,7 @@ describe('loadExecuteSources', () => {
     ].join('\n'), 'utf8')
 
     const loaded = await loadExecuteSources(join(dir, 'execute.yml'))
-    expect(loaded.ops).toEqual([
+    expect(loaded.ops).toMatchObject([
       {
         action: 'set-title',
         number: 1,

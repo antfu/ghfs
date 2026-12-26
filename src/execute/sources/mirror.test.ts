@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'pathe'
 import { afterEach, describe, expect, it } from 'vitest'
 import { saveSyncState } from '../../sync/state'
-import { loadPerItemSource } from './per-item'
+import { loadMirrorSource } from './mirror'
 
 const tempDirs: string[] = []
 
@@ -12,7 +12,7 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
-describe('loadPerItemSource', () => {
+describe('loadMirrorSource', () => {
   it('generates reopen/remove-labels/clear-milestone from frontmatter diff', async () => {
     const dir = await createTempDir()
     await mkdir(join(dir, 'issues'), { recursive: true })
@@ -33,8 +33,8 @@ describe('loadPerItemSource', () => {
       '',
     ].join('\n'), 'utf8')
 
-    const source = await loadPerItemSource(dir)
-    expect(source.ops).toEqual([
+    const source = await loadMirrorSource(dir)
+    expect(source.ops).toMatchObject([
       {
         action: 'reopen',
         number: 1,
@@ -72,8 +72,8 @@ describe('loadPerItemSource', () => {
       '',
     ].join('\n'), 'utf8')
 
-    const source = await loadPerItemSource(dir)
-    expect(source.ops).toEqual([
+    const source = await loadMirrorSource(dir)
+    expect(source.ops).toMatchObject([
       {
         action: 'add-labels',
         number: 1,
@@ -101,8 +101,8 @@ describe('loadPerItemSource', () => {
       '',
     ].join('\n'), 'utf8')
 
-    const source = await loadPerItemSource(dir)
-    expect(source.ops).toEqual([
+    const source = await loadMirrorSource(dir)
+    expect(source.ops).toMatchObject([
       {
         action: 'set-labels',
         number: 1,
@@ -130,7 +130,7 @@ describe('loadPerItemSource', () => {
       '',
     ].join('\n'), 'utf8')
 
-    const source = await loadPerItemSource(dir)
+    const source = await loadMirrorSource(dir)
     expect(source.ops).toEqual([])
   })
 
@@ -139,11 +139,11 @@ describe('loadPerItemSource', () => {
     await mkdir(join(dir, 'issues'), { recursive: true })
     await saveSyncState(dir, createSyncState())
 
-    const sourceMissing = await loadPerItemSource(dir)
+    const sourceMissing = await loadMirrorSource(dir)
     expect(sourceMissing.warnings[0]).toContain('missing markdown')
 
     await writeFile(join(dir, 'issues/00001-issue.md'), 'not-frontmatter', 'utf8')
-    const sourceInvalid = await loadPerItemSource(dir)
+    const sourceInvalid = await loadMirrorSource(dir)
     expect(sourceInvalid.warnings[0]).toContain('invalid or missing frontmatter')
   })
 })
@@ -184,7 +184,7 @@ function createSyncState(overrides: Partial<{ state: 'open' | 'closed', labels: 
 }
 
 async function createTempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'ghfs-exec-per-item-test-'))
+  const dir = await mkdtemp(join(tmpdir(), 'ghfs-exec-mirror-test-'))
   tempDirs.push(dir)
   return dir
 }

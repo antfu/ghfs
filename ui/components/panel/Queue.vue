@@ -26,7 +26,7 @@ interface Group {
 const activeId = useActiveProjectId()
 const state = useAppState()
 const rpc = useRpc()
-const { entries } = useQueue()
+const { entries, extractions } = useQueue()
 const { offline } = useOnlineState()
 
 const warnings = computed<string[]>(() => state.payload.value?.queue.warnings ?? [])
@@ -87,6 +87,16 @@ async function remove(entry: QueueEntry) {
   state.setError(null)
   try {
     await rpc.$call('ghfs:remove-queue-op', activeId.value ?? '__default__', entry.id)
+  }
+  catch (error) {
+    state.setError(`${(error as Error).message}`)
+  }
+}
+
+async function confirmExtraction(candidate: NonNullable<typeof extractions.value>[number]) {
+  state.setError(null)
+  try {
+    await rpc.$call('ghfs:confirm-mirror-extraction', activeId.value ?? '__default__', candidate)
   }
   catch (error) {
     state.setError(`${(error as Error).message}`)
@@ -170,6 +180,18 @@ async function confirmExecute() {
         <div v-for="(w, i) in warnings" :key="i" class="flex items-start gap-2 py-0.5">
           <span class="i-ph-warning-duotone mt-0.5 flex-none color-yellow-600" />
           <span>{{ w }}</span>
+        </div>
+      </div>
+
+      <div v-if="extractions.length" class="px-4 py-2 bg-blue-500/10 border-b border-base text-xs">
+        <div class="font-medium mb-1">Mirror edits need confirmation</div>
+        <div v-for="candidate in extractions" :key="candidate.id" class="flex items-start gap-2 py-0.5">
+          <span class="i-ph-pencil-duotone mt-0.5 flex-none color-blue-600" />
+          <div class="flex-1 min-w-0">
+            <div class="truncate">#{{ candidate.number }} {{ candidate.action === 'set-body' ? 'body edit' : 'new comment' }}</div>
+            <div class="color-muted truncate">{{ candidate.body }}</div>
+          </div>
+          <button class="btn-action-sm" @click="confirmExtraction(candidate)">Add to queue</button>
         </div>
       </div>
 
@@ -266,7 +288,7 @@ async function confirmExecute() {
     <div class="px-5 py-4">
       <p class="text-sm color-muted">
         This removes all operations in <span class="font-mono">.ghfs/execute.yml</span>.
-        <span class="font-mono">execute.md</span> and per-item edits are not affected.
+        <span class="font-mono">execute.md</span> and mirror edits are not affected.
       </p>
     </div>
     <template #footer>

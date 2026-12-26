@@ -218,6 +218,7 @@ export interface GhfsServerFunctions {
   'ghfs:update-queue-op': (projectId: string, id: string, op: PendingOp) => Promise<QueueState>
   'ghfs:remove-queue-op': (projectId: string, id: string) => Promise<QueueState>
   'ghfs:clear-queue': (projectId: string) => Promise<QueueState>
+  'ghfs:confirm-mirror-extraction': (projectId: string, candidate: import('../../core/mirror-extractions').MirrorExtractionCandidate) => Promise<QueueState>
   'ghfs:suggest-labels': (projectId: string, options: SuggestLabelsOptions) => Promise<LabelSuggestionRun>
   'ghfs:find-duplicates': (projectId: string) => Promise<DuplicateDetectionRun>
   'ghfs:check-remote': (projectId: string) => Promise<RemoteStatus>

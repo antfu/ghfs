@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { QueueEntry } from '#ghfs/server-types'
+import type { MirrorExtractionCandidate, QueueEntry } from '#ghfs/server-types'
 import { useRouter } from '#imports'
 import { useAppState } from '../../composables/useAppState'
 import { useHubQueue } from '../../composables/useHubQueue'
@@ -23,6 +23,17 @@ async function remove(projectId: string, entry: QueueEntry) {
   state.setError(null)
   try {
     await rpc.$call('ghfs:remove-queue-op', projectId, entry.id)
+    await hubQueue.load()
+  }
+  catch (error) {
+    state.setError(`${(error as Error).message}`)
+  }
+}
+
+async function confirmExtraction(projectId: string, candidate: MirrorExtractionCandidate) {
+  state.setError(null)
+  try {
+    await rpc.$call('ghfs:confirm-mirror-extraction', projectId, candidate)
     await hubQueue.load()
   }
   catch (error) {
@@ -63,6 +74,23 @@ async function remove(projectId: string, entry: QueueEntry) {
           <span>Execute</span>
         </button>
       </header>
+      <div v-if="group.queue.warnings?.length" class="mx-4 mt-3 rounded-md bg-yellow-500/10 px-3 py-2 text-xs color-muted">
+        <div v-for="(w, i) in group.queue.warnings" :key="i" class="flex items-start gap-2 py-0.5">
+          <span class="i-ph-warning-duotone mt-0.5 flex-none color-yellow-600" />
+          <span>{{ w }}</span>
+        </div>
+      </div>
+      <div v-if="group.queue.extractions?.length" class="mx-4 mt-3 rounded-md bg-blue-500/10 px-3 py-2 text-xs">
+        <div class="font-medium mb-1">Mirror edits need confirmation</div>
+        <div v-for="candidate in group.queue.extractions" :key="candidate.id" class="flex items-start gap-2 py-0.5">
+          <span class="i-ph-pencil-duotone mt-0.5 flex-none color-blue-600" />
+          <div class="flex-1 min-w-0">
+            <div class="truncate">#{{ candidate.number }} {{ candidate.action === 'set-body' ? 'body edit' : 'new comment' }}</div>
+            <div class="color-muted truncate">{{ candidate.body }}</div>
+          </div>
+          <button class="btn-action-sm" @click="confirmExtraction(group.projectId, candidate)">Add to queue</button>
+        </div>
+      </div>
       <ul class="flex flex-col gap-2 px-4 py-3">
         <li
           v-for="entry in group.queue.entries"

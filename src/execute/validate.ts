@@ -43,6 +43,7 @@ const executeOpSchema = v.looseObject({
   reviewers: v.optional(v.array(v.string())),
   reason: v.optional(v.picklist(LOCK_REASONS)),
   reaction: v.optional(v.picklist(REACTION_CONTENTS)),
+  commentId: v.optional(v.number()),
   target: v.optional(reactionTargetSchema),
   method: v.optional(v.picklist(MERGE_METHOD_VALUES)),
   commitTitle: v.optional(v.string()),
@@ -191,6 +192,13 @@ function validateOperationRules(key: string, op: PendingOp): string[] {
     case 'review-comment':
       if (!isNonEmptyString(op.body))
         errors.push(`${key}: ${op.action} requires body`)
+      break
+
+    case 'reply-review-comment':
+      if (!isNonEmptyString(op.body))
+        errors.push(`${key}: ${op.action} requires body`)
+      if (typeof (op as { commentId?: unknown }).commentId !== 'number' || !Number.isInteger((op as { commentId?: unknown }).commentId) || ((op as { commentId?: unknown }).commentId as number) <= 0)
+        errors.push(`${key}: ${op.action} requires a positive integer commentId`)
       break
 
     case 'merge': {

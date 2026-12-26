@@ -32,6 +32,7 @@ export const ACTION_META: Record<ActionName, ActionMeta> = {
   'approve': { label: 'Approve', icon: 'i-octicon-check-16' },
   'request-changes': { label: 'Request changes', icon: 'i-octicon-x-16' },
   'review-comment': { label: 'Review comment', icon: 'i-octicon-comment-discussion-16' },
+  'reply-review-comment': { label: 'Reply to review comment', icon: 'i-octicon-comment-reply-16' },
   'merge': { label: 'Merge', icon: 'i-octicon-git-merge-16' },
   'enqueue-merge': { label: 'Enqueue for merge', icon: 'i-octicon-git-merge-queue-16' },
   'add-reaction': { label: 'Add reaction', icon: 'i-octicon-smiley-16' },

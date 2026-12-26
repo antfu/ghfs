@@ -100,6 +100,7 @@ export function createGitHubProvider(options: CreateGitHubProviderOptions): Repo
     actionApprove: (number, body) => actionSubmitReview(octokit, owner, repo, number, 'APPROVE', body, bumpRequestCount),
     actionRequestChanges: (number, body) => actionSubmitReview(octokit, owner, repo, number, 'REQUEST_CHANGES', body, bumpRequestCount),
     actionReviewComment: (number, body) => actionSubmitReview(octokit, owner, repo, number, 'COMMENT', body, bumpRequestCount),
+    actionReplyReviewComment: (number, commentId, body) => actionReplyReviewComment(octokit, owner, repo, number, commentId, body, bumpRequestCount),
     actionMerge: (number, mergeOptions) => actionMerge(octokit, owner, repo, number, mergeOptions, bumpRequestCount),
     actionEnqueueMerge: number => actionEnqueueMerge(octokit, owner, repo, number, bumpRequestCount),
     actionAddReaction: (number, reaction, target) =>
@@ -496,11 +497,27 @@ async function fetchItemSnapshot(
   })
 
   const issue = result.data as GitHubIssue
-  return {
+  const snapshot: ProviderItemSnapshot = {
     number,
     kind: issue.pull_request ? 'pull' : 'issue',
     updatedAt: issue.updated_at ?? null,
+    title: issue.title,
+    state: issue.state === 'closed' ? 'closed' : 'open',
+    labels: Array.isArray(issue.labels) ? issue.labels.map(label => typeof label === 'string' ? label : label.name).filter((name): name is string => Boolean(name)) : [],
+    assignees: Array.isArray(issue.assignees) ? issue.assignees.map(assignee => assignee.login).filter((login): login is string => Boolean(login)) : [],
+    milestone: issue.milestone ? issue.milestone.title : null,
   }
+  if (issue.pull_request) {
+    try {
+      const pull = await octokit.rest.pulls.get({ owner, repo, pull_number: number })
+      snapshot.isDraft = pull.data.draft
+      snapshot.merged = pull.data.merged
+    }
+    catch {
+      // Best-effort snapshot enrichment for pull-only states.
+    }
+  }
+  return snapshot
 }
 
 async function fetchRepository(octokit: Octokit, owner: string, repo: string, bumpRequestCount: BumpRequestCount): Promise<ProviderRepository> {
@@ -934,6 +951,25 @@ async function actionConvertToDraft(
     owner,
     repo,
     pull_number: number,
+  })
+}
+
+async function actionReplyReviewComment(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  pullNumber: number,
+  commentId: number,
+  body: string,
+  bumpRequestCount: BumpRequestCount,
+): Promise<void> {
+  bumpRequestCount()
+  await octokit.rest.pulls.createReplyForReviewComment({
+    owner,
+    repo,
+    pull_number: pullNumber,
+    comment_id: commentId,
+    body,
   })
 }
 

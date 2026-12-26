@@ -38,14 +38,14 @@ const accent = computed(() => (ACTIONS_COLOR_HEX as Record<string, string>)[op.v
 const SOURCE_ICON: Record<QueueEntry['source'], string> = {
   'execute.yml': 'i-octicon-file-code-16',
   'execute.md': 'i-octicon-markdown-16',
-  'per-item': 'i-octicon-file-16',
+  'mirror': 'i-octicon-file-16',
 }
 
 const sourcePath = computed<string>(() => {
   switch (props.entry.source) {
     case 'execute.yml': return EXECUTE_FILE_NAME
     case 'execute.md': return EXECUTE_MD_FILE_NAME
-    case 'per-item': return props.entry.filePath ?? ''
+    case 'mirror': return props.entry.filePath ?? ''
   }
 })
 
@@ -67,6 +67,17 @@ const labelColorValue = computed(() => opAny.value.color as string | undefined)
 const labelDescriptionValue = computed(() => opAny.value.description as string | null | undefined)
 const originValue = computed(() => opAny.value.origin as PendingOpAiOrigin | undefined)
 const ifUnchangedSinceValue = computed(() => opAny.value.ifUnchangedSince as string | undefined)
+
+const STATUS_META: Record<string, { label: string, color: string, icon: string }> = {
+  'needs-confirmation': { label: 'Needs confirmation', color: 'yellow', icon: 'i-ph-warning-duotone' },
+  'needs-review': { label: 'Needs review', color: 'purple', icon: 'i-ph-magnifying-glass-duotone' },
+  'failed': { label: 'Failed', color: 'red', icon: 'i-ph-x-circle-duotone' },
+  'conflict': { label: 'Conflict', color: 'red', icon: 'i-ph-warning-octagon-duotone' },
+  'remote-applied-local-pending': { label: 'Local writeback pending', color: 'blue', icon: 'i-ph-cloud-check-duotone' },
+  'applying': { label: 'Applying', color: 'blue', icon: 'i-octicon-sync-16' },
+}
+
+const statusMeta = computed(() => props.entry.status ? STATUS_META[props.entry.status] : undefined)
 
 const isSimple = computed<boolean>(() => {
   const SIMPLE: ActionName[] = ['close', 'reopen', 'unlock', 'mark-ready-for-review', 'convert-to-draft', 'enqueue-merge', 'clear-milestone']
@@ -114,6 +125,14 @@ async function openSource() {
         >{{ entry.title }}</span>
       </div>
       <UiBadge
+        v-if="statusMeta"
+        size="xs"
+        :color="statusMeta.color"
+        :icon="statusMeta.icon"
+        :title="entry.statusMessage"
+        data-testid="queue-op-status"
+      >{{ statusMeta.label }}</UiBadge>
+      <UiBadge
         v-if="originValue"
         size="xs"
         icon="i-ph-sparkle-duotone"
@@ -146,6 +165,11 @@ async function openSource() {
         @click.stop="emit('remove', entry)"
       />
     </header>
+
+    <p v-if="entry.statusMessage" class="flex items-start gap-1.5 px-3 pb-2 text-xs color-muted" data-testid="queue-op-status-message">
+      <span class="i-ph-info-duotone mt-0.5 flex-none" />
+      <span>{{ entry.statusMessage }}</span>
+    </p>
 
     <div v-if="!isSimple" class="px-3 pb-3">
       <!-- set-title -->

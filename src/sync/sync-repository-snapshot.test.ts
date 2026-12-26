@@ -302,6 +302,7 @@ function createProviderMock(overrides: Partial<RepositoryProvider> = {}): Reposi
     actionApprove: vi.fn(async () => {}),
     actionRequestChanges: vi.fn(async () => {}),
     actionReviewComment: vi.fn(async () => {}),
+    actionReplyReviewComment: vi.fn(async () => {}),
     actionMerge: vi.fn(async () => {}),
     actionEnqueueMerge: vi.fn(async () => {}),
     actionAddReaction: vi.fn(async () => {}),

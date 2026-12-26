@@ -1,13 +1,13 @@
 import type { ProviderItem, SyncItemState } from '../types'
 import type { ItemSyncStats, PatchPlan, PreparedIssueCandidate, SyncContext } from './sync-repository-types'
-import { readdir } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { basename, join } from 'pathe'
 import { CLOSED_DIR_NAME, ISSUE_DIR_NAME, PULL_DIR_NAME } from '../constants'
+import { applyMirrorBaseline, mergeLocalMirrorMarkdown, readMirrorSections, renderTrackedItemMarkdown } from '../core/mirror-extractions'
 import { diagnostics } from '../logger'
 import { formatIssueNumber } from '../utils/format'
 import { movePath, pathExists, removePatchIfExists, removePath, writeFileEnsured } from '../utils/fs'
-import { normalizeReactions } from '../utils/reactions'
-import { renderIssueMarkdown } from './markdown'
+import { parseMirrorFrontmatter, readMirrorMarkdownTimestamp } from '../utils/mirror-fields'
 import {
   getExistingMarkdownPaths,
   moveMarkdownByState,
@@ -17,11 +17,31 @@ import {
 } from './sync-repository-storage'
 import { relativeToStorage, resolvePatchPlan, shouldDropUntrackedClosedItem, shouldSyncPrDetails } from './sync-repository-utils'
 
+type LocalMarkdownInspection
+  = | { mode: 'missing' | 'unchanged' }
+    | { mode: 'merge' | 'preserve', markdown: string }
+
+async function inspectLocalMarkdown(context: SyncContext, tracked: SyncItemState): Promise<LocalMarkdownInspection> {
+  const markdownPath = join(context.storageDirAbsolute, tracked.filePath)
+  if (!await pathExists(markdownPath))
+    return { mode: 'missing' }
+  const local = await readFile(markdownPath, 'utf8')
+  const syncedAt = readMirrorMarkdownTimestamp(local) ?? tracked.lastSyncedAt
+  const expected = renderTrackedItemMarkdown(tracked, context.repoSlug, syncedAt)
+  if (local === expected)
+    return { mode: 'unchanged' }
+  if (parseMirrorFrontmatter(local) && readMirrorSections(local))
+    return { mode: 'merge', markdown: local }
+  return { mode: 'preserve', markdown: local }
+}
+
 export async function prepareIssueCandidateSync(context: SyncContext, issue: ProviderItem): Promise<PreparedIssueCandidate> {
   const number = issue.number
   const kind = issue.kind
   const state = issue.state
   const tracked = context.syncState.items[String(number)]
+  const previousBaseline = tracked?.mirrorBaseline
+  const inspection = tracked?.mirrorBaseline ? await inspectLocalMarkdown(context, tracked) : undefined
   const paths = await resolveIssuePaths(context.storageDirAbsolute, kind, number, issue.title, state, tracked?.filePath)
 
   const patchPlan = resolvePatchPlan(context.config.sync.patches, kind, state)
@@ -82,12 +102,58 @@ export async function prepareIssueCandidateSync(context: SyncContext, issue: Pro
     patchPlan.shouldWritePatch ? paths.patchPath : undefined,
     data,
   )
+  if (previousBaseline)
+    context.syncState.items[String(number)]!.mirrorBaseline = previousBaseline
+
+  const resolvedAction = resolveSyncAction(shouldWrite, paths, state)
+  if (inspection?.mode === 'preserve') {
+    return {
+      number,
+      kind,
+      state,
+      action: resolvedAction !== 'remove' ? 'skip' : resolvedAction,
+      paths,
+      patchPlan,
+    }
+  }
+
+  const remoteTracked = context.syncState.items[String(number)]
+  if (inspection?.mode === 'merge' && previousBaseline && tracked && remoteTracked && resolvedAction !== 'remove' && resolvedAction !== 'skip') {
+    const merged = mergeLocalMirrorMarkdown({
+      repoSlug: context.repoSlug,
+      localMarkdown: inspection.markdown,
+      baseTracked: tracked,
+      remoteTracked,
+      baseline: previousBaseline,
+      syncedAt: context.syncedAt,
+    })
+    if (!merged) {
+      return {
+        number,
+        kind,
+        state,
+        action: 'skip',
+        paths,
+        patchPlan,
+      }
+    }
+    return {
+      number,
+      kind,
+      state,
+      action: resolvedAction,
+      paths,
+      patchPlan,
+      mergedMarkdown: merged.markdown,
+      mirrorBaseline: merged.baseline,
+    }
+  }
 
   return {
     number,
     kind,
     state,
-    action: resolveSyncAction(shouldWrite, paths, state),
+    action: resolvedAction,
     paths,
     patchPlan,
   }
@@ -137,7 +203,9 @@ export async function materializePreparedIssue(context: SyncContext, candidate: 
     })
   }
 
-  const markdown = buildTrackedMarkdown(context, tracked)
+  const markdown = candidate.mergedMarkdown ?? buildTrackedMarkdown(context, tracked)
+  if (candidate.mergedMarkdown && candidate.mirrorBaseline)
+    tracked.mirrorBaseline = candidate.mirrorBaseline
 
   const moved = await moveMarkdownByState(paths, state)
   await writeFileEnsured(paths.targetPath, markdown)
@@ -174,13 +242,19 @@ export async function rematerializeTrackedMarkdown(context: SyncContext): Promis
       tracked.filePath,
     )
 
+    processed += 1
+    if (tracked.mirrorBaseline) {
+      const inspection = await inspectLocalMarkdown(context, tracked)
+      if (inspection.mode === 'merge' || inspection.mode === 'preserve')
+        continue
+    }
+
     moved += await moveMarkdownByState(paths, tracked.state)
     await writeFileEnsured(paths.targetPath, buildTrackedMarkdown(context, tracked))
 
     tracked.filePath = relativeToStorage(context.storageDirAbsolute, paths.targetPath)
     tracked.lastSyncedAt = context.syncedAt
 
-    processed += 1
     written += 1
   }
 
@@ -299,33 +373,9 @@ async function syncPatchByPlan(
 }
 
 function buildTrackedMarkdown(context: SyncContext, tracked: SyncItemState): string {
-  return renderIssueMarkdown({
-    repo: context.repoSlug,
-    number: tracked.data.item.number,
-    kind: tracked.data.item.kind,
-    url: tracked.data.item.url,
-    state: tracked.data.item.state,
-    title: tracked.data.item.title,
-    body: tracked.data.item.body ?? '',
-    author: tracked.data.item.author ?? 'unknown',
-    labels: tracked.data.item.labels,
-    assignees: tracked.data.item.assignees,
-    milestone: tracked.data.item.milestone,
-    createdAt: tracked.data.item.createdAt,
-    updatedAt: tracked.data.item.updatedAt,
-    closedAt: tracked.data.item.closedAt,
-    lastSyncedAt: context.syncedAt,
-    reactions: normalizeReactions(tracked.data.item.reactions),
-    comments: tracked.data.comments.map(comment => ({
-      id: comment.id,
-      author: comment.author ?? 'unknown',
-      body: comment.body ?? '',
-      createdAt: comment.createdAt,
-      updatedAt: comment.updatedAt,
-      reactions: normalizeReactions(comment.reactions),
-    })),
-    pr: tracked.data.pull,
-  })
+  const markdown = renderTrackedItemMarkdown(tracked, context.repoSlug, context.syncedAt)
+  applyMirrorBaseline(tracked, markdown)
+  return markdown
 }
 
 async function moveExtraMarkdownFilesToClosed(storageDirAbsolute: string, expectedPaths: Set<string>): Promise<number> {

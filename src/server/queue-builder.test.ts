@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'pathe'
 import { afterEach, describe, expect, it } from 'vitest'
+import { recordOperationStatus } from '../execute/journal'
 import { saveSyncState } from '../sync/state'
 import { buildQueueState } from './queue-builder'
 
@@ -45,7 +46,7 @@ describe('buildQueueState', () => {
     expect(queue.entries[1].op).toMatchObject({ action: 'close', number: 2 })
   })
 
-  it('derives per-item entries from markdown frontmatter diffs', async () => {
+  it('derives mirror entries from markdown frontmatter diffs', async () => {
     const dir = await createTempDir()
     await mkdir(join(dir, 'issues'), { recursive: true })
     const filePath = 'issues/00005-sample.md'
@@ -110,11 +111,11 @@ describe('buildQueueState', () => {
     })
 
     expect(queue.entries.length).toBeGreaterThanOrEqual(1)
-    const perItem = queue.entries.find(e => e.source === 'per-item')
-    expect(perItem).toBeDefined()
-    expect(perItem?.op).toMatchObject({ action: 'close', number: 5 })
-    expect(perItem?.filePath).toBe(filePath)
-    expect(perItem?.title).toBe('Sample')
+    const mirrorEntry = queue.entries.find(e => e.source === 'mirror')
+    expect(mirrorEntry).toBeDefined()
+    expect(mirrorEntry?.op).toMatchObject({ action: 'close', number: 5 })
+    expect(mirrorEntry?.filePath).toBe(filePath)
+    expect(mirrorEntry?.title).toBe('Sample')
   })
 
   it('populates entry.title from syncState for yml entries', async () => {
@@ -198,5 +199,18 @@ describe('buildQueueState', () => {
       executeFilePath: join(dir, 'execute.yml'),
     })
     expect(first.entries[0].id).toBe(second.entries[0].id)
+  })
+  it('attaches persisted journal status to queue entries', async () => {
+    const dir = await createTempDir()
+    await writeFile(join(dir, 'execute.yml'), '- action: close\n  number: 1\n', 'utf8')
+    await recordOperationStatus(dir, { action: 'close', number: 1 }, 'needs-confirmation', { message: 'Remote changed' })
+    const queue = await buildQueueState({
+      storageDirAbsolute: dir,
+      executeFilePath: join(dir, 'execute.yml'),
+    })
+    expect(queue.entries[0]).toMatchObject({
+      status: 'needs-confirmation',
+      statusMessage: 'Remote changed',
+    })
   })
 })

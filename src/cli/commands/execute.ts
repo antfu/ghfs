@@ -127,6 +127,9 @@ export async function runExecuteCommand(
       apply: runMutations,
       nonInteractive: Boolean(options.nonInteractive),
       continueOnError: Boolean(options.continueOnError),
+      confirmConflict: interactive && prompts.resolveConflict
+        ? async (op, conflict) => (await prompts.resolveConflict!(op, conflict)) ?? 'keep'
+        : undefined,
       onPlan: runMutations ? undefined : ops => printExecutionPlan(printer, ops, repoForRun || undefined),
       onWarning: warning => printer.warn(warning),
       prompts,
@@ -174,6 +177,9 @@ export async function runExecuteCommand(
             selectedIndexes,
             nonInteractive: true,
             continueOnError: Boolean(options.continueOnError),
+            confirmConflict: interactive && prompts.resolveConflict
+              ? async (op, conflict) => (await prompts.resolveConflict!(op, conflict)) ?? 'keep'
+              : undefined,
             onWarning: warning => printer.warn(warning),
             prompts,
           })
@@ -203,7 +209,7 @@ export async function runExecuteCommand(
 
         printExecutionSummary(printer, result)
 
-        if (result.failed > 0)
+        if (hasUnresolvedOutcome(result))
           process.exitCode = 1
         return
       }
@@ -230,7 +236,7 @@ export async function runExecuteCommand(
 
   printExecutionSummary(printer, result)
 
-  if (result.failed > 0)
+  if (hasUnresolvedOutcome(result))
     process.exitCode = 1
 }
 
@@ -264,14 +270,20 @@ function printReportSummary(printer: CliPrinter, result: ExecutionResult): void 
 
 function printFailedOperations(printer: CliPrinter, result: ExecutionResult, repo?: string): void {
   const colorize = printer.mode === 'rich'
-  const failed = result.details.filter(detail => detail.status === 'failed')
-  if (failed.length === 0)
-    return
-
-  printer.warn(`${countNoun(failed.length, 'operation')} failed:`)
-  printer.print(
-    failed.map(detail => `${detail.op}. ${describeCliOperation(detail, { tty: colorize, repo })}: ${detail.message}`),
-  )
+  for (const [status, label] of [
+    ['failed', 'failed'],
+    ['needs-confirmation', 'need confirmation'],
+    ['needs-review', 'need review'],
+    ['remote-applied-local-pending', 'applied remotely, local writeback pending'],
+  ] as const) {
+    const entries = result.details.filter(detail => detail.status === status)
+    if (entries.length === 0)
+      continue
+    printer.warn(`${countNoun(entries.length, 'operation')} ${label}:`)
+    printer.print(
+      entries.map(detail => `${detail.op}. ${describeCliOperation(detail, { tty: colorize, repo })}: ${detail.message}`),
+    )
+  }
 }
 
 function printPostRunSyncSummary(printer: CliPrinter, summary: SyncSummary): void {
@@ -280,10 +292,24 @@ function printPostRunSyncSummary(printer: CliPrinter, summary: SyncSummary): voi
 }
 
 function printExecutionSummary(printer: CliPrinter, result: ExecutionResult): void {
-  const summary = `Execution summary: planned ${result.planned}, applied ${result.applied}, failed ${result.failed}.`
-  if (result.failed > 0) {
+  const parts = [`planned ${result.planned}`, `applied ${result.applied}`, `failed ${result.failed}`]
+  if (result.needsConfirmation)
+    parts.push(`needs confirmation ${result.needsConfirmation}`)
+  if (result.needsReview)
+    parts.push(`needs review ${result.needsReview}`)
+  if (result.remoteAppliedLocalPending)
+    parts.push(`local writeback pending ${result.remoteAppliedLocalPending}`)
+  const summary = `Execution summary: ${parts.join(', ')}.`
+  if (result.failed > 0 || result.needsConfirmation || result.needsReview || result.remoteAppliedLocalPending) {
     printer.warn(summary)
     return
   }
   printer.success(summary)
+}
+
+function hasUnresolvedOutcome(result: ExecutionResult): boolean {
+  return result.failed > 0
+    || Boolean(result.needsConfirmation)
+    || Boolean(result.needsReview)
+    || Boolean(result.remoteAppliedLocalPending)
 }
