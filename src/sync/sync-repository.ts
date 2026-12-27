@@ -5,6 +5,7 @@ import { resolve } from 'pathe'
 import { getExecuteFile } from '../config/load'
 import { withProjectWriter } from '../core/project-writer'
 import { observeQueueSnapshots } from '../core/queue-state'
+import { reconcileInterruptedOperations } from '../execute/reconcile'
 import { diagnostics } from '../logger'
 import { GHFS_VERSION } from '../meta'
 import { createRepositoryProvider } from '../providers/factory'
@@ -280,6 +281,14 @@ async function syncRepositoryUnlocked(options: SyncOptions, storageDirAbsolute: 
     }
 
     await saveSyncState(syncContext.storageDirAbsolute, syncContext.syncState)
+
+    await reconcileInterruptedOperations({
+      storageDirAbsolute,
+      executeFilePath: resolve(options.config.cwd, getExecuteFile(options.config)),
+      syncState: syncContext.syncState,
+      includeNeedsReview: true,
+      numbers: targetNumbers ? new Set(targetNumbers) : undefined,
+    })
 
     reporter?.onComplete?.({
       summary,
