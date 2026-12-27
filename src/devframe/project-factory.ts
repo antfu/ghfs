@@ -4,7 +4,8 @@ import type { RepositoryProvider } from '../types/provider'
 import type { ProjectBroadcast, ProjectContext } from './project-context'
 import { resolve } from 'pathe'
 import { getExecuteFile } from '../config/load'
-import { observeQueueSnapshots } from '../core/queue-state'
+import { loadQueueState, observeQueueSnapshots } from '../core/queue-state'
+import { reconcileInterruptedOperations } from '../execute/reconcile'
 import { createRepositoryProvider } from '../providers/factory'
 import { createRemotePoller } from '../server/poller'
 import { buildQueueState } from '../server/queue-builder'
@@ -87,6 +88,17 @@ export async function buildProjectContext(options: BuildProjectOptions): Promise
     onUpdate: status => broadcast.onRemoteStatusChange(status),
   })
 
+  let context: ProjectContext | undefined
+  let recoveryRunning = false
+  const scheduleRecovery = (includeNeedsReview: boolean) => {
+    if (!context || recoveryRunning || !cachedToken)
+      return
+    recoveryRunning = true
+    void recoverInterruptedOperations(context, { includeNeedsReview }).finally(() => {
+      recoveryRunning = false
+    })
+  }
+
   const watcher = await createGhfsWatcher({
     storageDirAbsolute,
     onSyncStateChange: async () => {
@@ -103,10 +115,11 @@ export async function buildProjectContext(options: BuildProjectOptions): Promise
       }
       const queue = await buildQueueState({ storageDirAbsolute, executeFilePath })
       broadcast.onQueueChange(queue)
+      scheduleRecovery(false)
     },
   })
 
-  return {
+  context = {
     id: projectId,
     path: options.path,
     name: options.name ?? projectId,
@@ -119,6 +132,37 @@ export async function buildProjectContext(options: BuildProjectOptions): Promise
     poller,
     watcher,
     broadcast,
+  }
+  scheduleRecovery(true)
+  return context
+}
+
+async function recoverInterruptedOperations(
+  ctx: ProjectContext,
+  options: { includeNeedsReview?: boolean } = {},
+): Promise<void> {
+  try {
+    const includeNeedsReview = options.includeNeedsReview ?? true
+    const state = await loadQueueState(ctx.storageDirAbsolute)
+    const hasPending = Object.values(state.journal).some(entry => entry.status === 'applying' || (includeNeedsReview && entry.status === 'needs-review'))
+    if (!hasPending)
+      return
+    const provider = await ctx.getProvider()
+    if (!provider)
+      return
+    const result = await reconcileInterruptedOperations({
+      storageDirAbsolute: ctx.storageDirAbsolute,
+      executeFilePath: ctx.executeFilePath,
+      provider,
+      includeNeedsReview,
+    })
+    if (!result.changed)
+      return
+    const queue = await buildQueueState({ storageDirAbsolute: ctx.storageDirAbsolute, executeFilePath: ctx.executeFilePath })
+    ctx.broadcast.onQueueChange(queue)
+  }
+  catch {
+    // Recovery is best-effort; sync and execute still reconcile on their own.
   }
 }
 

@@ -1,5 +1,6 @@
 import type { ExecutionJournalEntry, ExecutionJournalStatus, OperationStep, QueueJournal } from '../core/queue-state'
-import type { RepositoryProvider } from '../types/provider'
+import type { ProviderComment, RepositoryProvider } from '../types/provider'
+import type { SyncState } from '../types/sync-state'
 import type { PendingOp } from './types'
 import { operationSignature } from '../core/operations'
 import { loadQueueState, mutateQueueState } from '../core/queue-state'
@@ -14,6 +15,32 @@ export interface ExecutionJournal extends QueueJournal {}
 export interface ReconcileJournalResult {
   appliedKeys: Set<string>
   needsReview: Map<string, string>
+  changed: boolean
+}
+
+export interface ReconcileJournalOptions {
+  includeNeedsReview?: boolean
+  numbers?: Set<number>
+}
+
+interface RemoteJournalItem {
+  state?: 'open' | 'closed'
+  title?: string
+  body?: string | null
+  labels?: string[]
+  assignees?: string[]
+  milestone?: string | null
+  locked?: boolean
+  isDraft?: boolean
+  merged?: boolean
+  comments?: ProviderComment[]
+}
+
+type AppliedDetermination = 'applied' | 'partial' | 'not-applied' | 'unknown'
+
+interface PartialResolution {
+  applied: boolean
+  message?: string
 }
 
 /** Journal and snapshots share the operation signature as their key. */
@@ -85,51 +112,105 @@ export async function updateOperationSteps(
 export async function reconcileExecutionJournal(
   storageDirAbsolute: string,
   provider: RepositoryProvider,
+  options: ReconcileJournalOptions = {},
+): Promise<ReconcileJournalResult> {
+  return reconcileJournalEntries(storageDirAbsolute, options, {
+    detect: (op, startedAt) => detectOperationApplied(provider, op, startedAt),
+    finishPartial: async (entry) => {
+      if (entry.op.action !== 'close-with-comment')
+        return { applied: false }
+      try {
+        await provider.actionClose(entry.op.number)
+        return { applied: true }
+      }
+      catch (error) {
+        return {
+          applied: false,
+          message: `Remote state could not be reconciled after an interrupted attempt: ${(error as Error).message}`,
+        }
+      }
+    },
+  })
+}
+
+export async function reconcileExecutionJournalFromSync(
+  storageDirAbsolute: string,
+  syncState: SyncState,
+  options: ReconcileJournalOptions = {},
+): Promise<ReconcileJournalResult> {
+  return reconcileJournalEntries(storageDirAbsolute, options, {
+    detect: (op, startedAt) => detectOperationAppliedFromRemote(remoteItemFromSync(syncState, op), op, startedAt),
+  })
+}
+
+async function reconcileJournalEntries(
+  storageDirAbsolute: string,
+  options: ReconcileJournalOptions,
+  handlers: {
+    detect: (op: PendingOp, startedAt: string) => Promise<AppliedDetermination> | AppliedDetermination
+    finishPartial?: (entry: ExecutionJournalEntry) => Promise<PartialResolution>
+  },
 ): Promise<ReconcileJournalResult> {
   return mutateQueueState(storageDirAbsolute, async (state) => {
     const appliedKeys = new Set<string>()
     const needsReview = new Map<string, string>()
+    let changed = false
 
     for (const entry of Object.values(state.journal)) {
+      if (options.numbers && (isRepoLabelOp(entry.op) || !options.numbers.has(entry.op.number)))
+        continue
       if (entry.status === 'remote-applied-local-pending') {
         appliedKeys.add(entry.key)
         continue
       }
-      if (entry.status !== 'applying')
+      const shouldCheck = entry.status === 'applying'
+        || (options.includeNeedsReview === true && entry.status === 'needs-review')
+      if (!shouldCheck)
         continue
 
-      const determination = await detectOperationApplied(provider, entry.op, entry.startedAt)
+      const determination = await handlers.detect(entry.op, entry.startedAt)
       if (determination === 'applied') {
         entry.status = 'remote-applied-local-pending'
+        delete entry.message
         entry.updatedAt = new Date().toISOString()
         appliedKeys.add(entry.key)
+        changed = true
       }
       else if (determination === 'partial') {
-        // Compound actions: the comment landed before the crash; finish the remaining remote step
-        // instead of repeating the non-idempotent part.
-        try {
-          if (entry.op.action === 'close-with-comment')
-            await provider.actionClose(entry.op.number)
+        // Sync is read-only; leave partial compound ops for execute recovery to finish.
+        if (!handlers.finishPartial)
+          continue
+        const resolution = await handlers.finishPartial(entry)
+        if (resolution.applied) {
           entry.status = 'remote-applied-local-pending'
+          delete entry.message
           entry.updatedAt = new Date().toISOString()
           appliedKeys.add(entry.key)
         }
-        catch (error) {
+        else {
+          const message = resolution.message
+            ?? 'Remote state could not be reconciled after an interrupted attempt; confirm before retrying.'
           entry.status = 'needs-review'
-          entry.message = `Remote state could not be reconciled after an interrupted attempt: ${(error as Error).message}`
+          entry.message = message
           entry.updatedAt = new Date().toISOString()
-          needsReview.set(entry.key, entry.message)
+          needsReview.set(entry.key, message)
         }
+        changed = true
       }
       else if (determination === 'not-applied') {
         entry.status = 'pending'
+        delete entry.message
         entry.updatedAt = new Date().toISOString()
+        changed = true
       }
       else {
+        const message = entry.message
+          ?? 'Remote state could not be reconciled after an interrupted attempt; confirm before retrying.'
         entry.status = 'needs-review'
-        entry.message = 'Remote state could not be reconciled after an interrupted attempt; confirm before retrying.'
+        entry.message = message
         entry.updatedAt = new Date().toISOString()
-        needsReview.set(entry.key, entry.message)
+        needsReview.set(entry.key, message)
+        changed = true
       }
     }
 
@@ -138,22 +219,43 @@ export async function reconcileExecutionJournal(
         needsReview.set(entry.key, entry.message)
     }
 
-    return { appliedKeys, needsReview }
+    return { appliedKeys, needsReview, changed }
   })
+}
+
+function remoteItemFromSync(syncState: SyncState, op: PendingOp): RemoteJournalItem | undefined {
+  if (isRepoLabelOp(op))
+    return undefined
+  const tracked = syncState.items[String(op.number)]
+  if (!tracked)
+    return undefined
+  const item = tracked.data.item
+  const pull = tracked.data.pull
+  return {
+    state: item.state,
+    title: item.title,
+    body: item.body,
+    labels: item.labels,
+    assignees: item.assignees,
+    milestone: item.milestone,
+    locked: item.locked,
+    isDraft: pull?.isDraft,
+    merged: pull?.merged,
+    comments: tracked.data.comments,
+  }
 }
 
 async function detectOperationApplied(
   provider: RepositoryProvider,
   op: PendingOp,
   startedAt: string,
-): Promise<'applied' | 'partial' | 'not-applied' | 'unknown'> {
+): Promise<AppliedDetermination> {
   if (isRepoLabelOp(op))
     return 'unknown'
 
   if (op.action === 'add-comment') {
     const comments = await provider.fetchComments(op.number)
-    const found = comments.some(comment => commentMatches(comment, op.body, startedAt))
-    return found ? 'applied' : 'not-applied'
+    return detectOperationAppliedFromRemote({ comments }, op, startedAt)
   }
 
   if (op.action === 'close-with-comment') {
@@ -161,33 +263,61 @@ async function detectOperationApplied(
       provider.fetchItemSnapshot(op.number),
       provider.fetchComments(op.number),
     ])
-    const hasComment = comments.some(comment => commentMatches(comment, op.body, startedAt))
-    if (hasComment && snapshot.state === 'closed')
+    return detectOperationAppliedFromRemote({ ...snapshot, comments }, op, startedAt)
+  }
+
+  if (op.action === 'approve' || op.action === 'request-changes' || op.action === 'review-comment' || op.action === 'merge' || op.action === 'enqueue-merge' || op.action === 'add-reaction' || op.action === 'remove-reaction' || op.action === 'reply-review-comment' || op.action === 'request-reviewers' || op.action === 'remove-reviewers')
+    return 'unknown'
+
+  const snapshot = await provider.fetchItemSnapshot(op.number)
+  return detectOperationAppliedFromRemote(snapshot, op, startedAt)
+}
+
+function detectOperationAppliedFromRemote(
+  remote: RemoteJournalItem | undefined,
+  op: PendingOp,
+  startedAt: string,
+): AppliedDetermination {
+  if (isRepoLabelOp(op) || !remote)
+    return 'unknown'
+
+  if (op.action === 'add-comment') {
+    if (!remote.comments)
+      return 'unknown'
+    return remote.comments.some(comment => commentMatches(comment, op.body, startedAt)) ? 'applied' : 'not-applied'
+  }
+
+  if (op.action === 'close-with-comment') {
+    if (!remote.comments || remote.state === undefined)
+      return 'unknown'
+    const hasComment = remote.comments.some(comment => commentMatches(comment, op.body, startedAt))
+    if (hasComment && remote.state === 'closed')
       return 'applied'
-    if (hasComment && snapshot.state === 'open')
+    if (hasComment && remote.state === 'open')
       return 'partial'
     if (!hasComment)
       return 'not-applied'
     return 'unknown'
   }
 
-  if (op.action === 'approve' || op.action === 'request-changes' || op.action === 'review-comment' || op.action === 'merge' || op.action === 'enqueue-merge' || op.action === 'add-reaction' || op.action === 'remove-reaction' || op.action === 'reply-review-comment')
+  if (op.action === 'approve' || op.action === 'request-changes' || op.action === 'review-comment' || op.action === 'merge' || op.action === 'enqueue-merge' || op.action === 'add-reaction' || op.action === 'remove-reaction' || op.action === 'reply-review-comment' || op.action === 'request-reviewers' || op.action === 'remove-reviewers')
     return 'unknown'
 
-  const snapshot = await provider.fetchItemSnapshot(op.number)
   switch (op.action) {
     case 'close':
-      return snapshot.state === 'closed' ? 'applied' : 'not-applied'
+      return remote.state === undefined ? 'unknown' : remote.state === 'closed' ? 'applied' : 'not-applied'
     case 'reopen':
-      return snapshot.state === 'open' ? 'applied' : 'not-applied'
+      return remote.state === undefined ? 'unknown' : remote.state === 'open' ? 'applied' : 'not-applied'
     case 'set-title':
-      return snapshot.title === undefined ? 'unknown' : snapshot.title === op.title ? 'applied' : 'not-applied'
+      return remote.title === undefined ? 'unknown' : remote.title === op.title ? 'applied' : 'not-applied'
+    case 'set-body':
+      return remote.body === undefined ? 'unknown' : remote.body === op.body ? 'applied' : 'not-applied'
     case 'add-labels':
     case 'remove-labels':
     case 'set-labels': {
-      if (!snapshot.labels)
+      if (!remote.labels)
         return 'unknown'
-      const current = new Set(snapshot.labels)
+      const current = new Set(remote.labels)
       if (op.action === 'set-labels')
         return sameSet(current, op.labels) ? 'applied' : 'not-applied'
       if (op.action === 'add-labels')
@@ -197,9 +327,9 @@ async function detectOperationApplied(
     case 'add-assignees':
     case 'remove-assignees':
     case 'set-assignees': {
-      if (!snapshot.assignees)
+      if (!remote.assignees)
         return 'unknown'
-      const current = new Set(snapshot.assignees)
+      const current = new Set(remote.assignees)
       if (op.action === 'set-assignees')
         return sameSet(current, op.assignees) ? 'applied' : 'not-applied'
       if (op.action === 'add-assignees')
@@ -207,14 +337,17 @@ async function detectOperationApplied(
       return op.assignees.every(name => !current.has(name)) ? 'applied' : 'not-applied'
     }
     case 'set-milestone':
-      return snapshot.milestone === undefined ? 'unknown' : snapshot.milestone === String(op.milestone) ? 'applied' : 'not-applied'
+      return remote.milestone === undefined ? 'unknown' : remote.milestone === String(op.milestone) ? 'applied' : 'not-applied'
     case 'clear-milestone':
-      return snapshot.milestone === undefined ? 'unknown' : snapshot.milestone === null ? 'applied' : 'not-applied'
+      return remote.milestone === undefined ? 'unknown' : remote.milestone === null ? 'applied' : 'not-applied'
     case 'lock':
+      return remote.locked === undefined ? 'unknown' : remote.locked ? 'applied' : 'not-applied'
     case 'unlock':
+      return remote.locked === undefined ? 'unknown' : !remote.locked ? 'applied' : 'not-applied'
     case 'mark-ready-for-review':
+      return remote.isDraft === undefined ? 'unknown' : !remote.isDraft ? 'applied' : 'not-applied'
     case 'convert-to-draft':
-      return 'unknown'
+      return remote.isDraft === undefined ? 'unknown' : remote.isDraft ? 'applied' : 'not-applied'
     default:
       return 'unknown'
   }

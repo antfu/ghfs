@@ -7,8 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveAiConfig } from '../config/load'
 import { createMirrorBaseline, renderTrackedItemMarkdown } from '../core/mirror-extractions'
 import { operationSignature } from '../core/operations'
-import { loadOperationSnapshots } from '../core/queue-state'
+import { loadOperationSnapshots, loadQueueState } from '../core/queue-state'
+import { recordOperationStatus } from '../execute/journal'
 import { loadMirrorSource } from '../execute/sources/mirror'
+import { readAndValidateExecuteFile } from '../execute/validate'
 import { GHFS_VERSION } from '../meta'
 import { syncRepository } from './index'
 import { getSyncStatePath, loadSyncState } from './state'
@@ -1335,6 +1337,43 @@ describe('syncRepository', () => {
     const signature = operationSignature({ action: 'add-labels', number: 1, labels: ['ui'] })
     expect(snapshots[signature]?.item?.labels).toEqual(['bug'])
     expect(snapshots[signature]?.item?.title).toBe('Issue 1')
+    await rm(cwd, { recursive: true, force: true })
+  })
+
+  it('reconciles a needs-review add-comment from synced comments and removes the applied op', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'ghfs-sync-index-test-'))
+    const storageDir = join(cwd, '.ghfs')
+    await mkdir(storageDir, { recursive: true })
+    const executeFilePath = join(storageDir, 'execute.yml')
+    await writeFile(executeFilePath, '- action: add-comment\n  number: 1\n  body: Hello from queue\n', 'utf8')
+    const op = { action: 'add-comment' as const, number: 1, body: 'Hello from queue' }
+    const key = await recordOperationStatus(storageDir, op, 'needs-review', { message: 'Remote state could not be reconciled' })
+
+    const paginateItems = vi.fn(async function* () {
+      yield [
+        createIssue({
+          number: 1,
+          kind: 'issue',
+          state: 'open',
+          updatedAt: '2026-02-01T00:00:00.000Z',
+          title: 'Issue 1',
+        }),
+      ]
+    })
+    const fetchComments = vi.fn(async () => [{
+      id: 10,
+      body: 'Hello from queue',
+      createdAt: '2099-01-01T00:00:00.000Z',
+      updatedAt: '2099-01-01T00:00:00.000Z',
+      author: 'me',
+    }])
+    const provider = createMockProvider({ paginateItems, fetchComments })
+
+    await syncRepository({ config: createConfig(cwd), repo: 'owner/repo', token: 'test-token', provider, full: true })
+
+    expect(await readAndValidateExecuteFile(executeFilePath)).toEqual([])
+    const queueState = await loadQueueState(storageDir)
+    expect(queueState.journal[key]).toBeUndefined()
     await rm(cwd, { recursive: true, force: true })
   })
 })
