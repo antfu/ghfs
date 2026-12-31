@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useHubQueue } from '../../composables/useHubQueue'
 import { useHubState } from '../../composables/useHubState'
 import { useHubUiState } from '../../composables/useHubUiState'
@@ -16,6 +16,11 @@ const hubQueue = useHubQueue()
 const { offline } = useOnlineState()
 
 const isHubMode = computed(() => hub.capabilities.value?.mode === 'hub')
+
+watch(() => hubUi.queueDrawerOpen.value, (open) => {
+  if (open)
+    void hubQueue.load()
+})
 
 const executeAllConfirmOpen = computed({
   get() {

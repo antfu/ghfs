@@ -9,26 +9,56 @@ const loaded = ref(false)
 const executing = ref<string | 'all' | null>(null)
 
 let installed = false
+let loadingPromise: Promise<void> | null = null
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+function scheduleRetry() {
+  if (retryTimer)
+    return
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined
+    void load()
+  }, 1500)
+}
 
 function totalFor(g: HubQueueGroup): number {
   return g.queue.entries.length
 }
 
 export function useHubQueue() {
-  if (!installed && typeof window !== 'undefined') {
-    installed = true
-    void load()
+  if (typeof window !== 'undefined') {
+    if (!installed) {
+      installed = true
+      void load()
+    }
+    else if (!loaded.value && !loadingPromise && !retryTimer) {
+      void load()
+    }
   }
 
   async function load() {
-    try {
-      const fresh = await useRpc().$call('ghfs:hub-queue')
-      groups.value = fresh
-      loaded.value = true
+    if (loadingPromise)
+      return loadingPromise
+    if (retryTimer) {
+      clearTimeout(retryTimer)
+      retryTimer = undefined
     }
-    catch {
-      // keep last known state; the navbar badge just won't update.
-    }
+    loadingPromise = (async () => {
+      try {
+        const fresh = await useRpc().$call('ghfs:hub-queue')
+        groups.value = fresh
+        loaded.value = true
+      }
+      catch {
+        // A failed initial load (for example while the dev server reconnects)
+        // must not leave the hub queue badge at zero forever.
+        scheduleRetry()
+      }
+      finally {
+        loadingPromise = null
+      }
+    })()
+    return loadingPromise
   }
 
   async function executeProject(projectId: string) {
