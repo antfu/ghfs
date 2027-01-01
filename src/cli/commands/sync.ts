@@ -2,11 +2,13 @@ import type { CAC } from 'cac'
 import process from 'node:process'
 import { resolve } from 'pathe'
 import { resolveAuthToken } from '../../config/auth'
-import { getExecuteFile, resolveConfig } from '../../config/load'
+import { getExecuteFile, getStorageDirAbsolute, resolveConfig } from '../../config/load'
 import { resolveRepo } from '../../config/repo'
 import { ensureExecuteArtifacts } from '../../execute/schema'
+import { loadObservedQueueState } from '../../server/queue-reader'
 import { syncRepository } from '../../sync'
 import { ensureGitignoreEntry } from '../../utils/gitignore'
+import { describeCliOperation } from '../action-color'
 import { withErrorHandling } from '../errors'
 import { createCliPrinter } from '../printer'
 import { promptForToken, promptRepoChoice } from '../prompts'
@@ -61,6 +63,37 @@ function setupSyncCommand(command: ReturnType<CAC['command']>): void {
       })
 
       printSyncSummaryTable(printer, summary, 'Summary')
+
+      try {
+        const queue = await loadObservedQueueState({
+          storageDirAbsolute: getStorageDirAbsolute(config),
+          executeFilePath: resolve(config.cwd, getExecuteFile(config)),
+        })
+        const rich = printer.mode === 'rich'
+        for (const warning of queue.warnings)
+          printer.warn(warning)
+        if (queue.sourceConflicts?.length) {
+          printer.warn(`${queue.sourceConflicts.length} source conflict${queue.sourceConflicts.length === 1 ? '' : 's'}:`)
+          for (const group of queue.sourceConflicts)
+            printer.warn(`  ${group.message}`)
+        }
+        const satisfied = queue.entries.filter(entry => entry.drift?.status === 'satisfied')
+        if (satisfied.length) {
+          printer.info(`${satisfied.length} queued ${satisfied.length === 1 ? 'operation is' : 'operations are'} already satisfied:`)
+          for (const entry of satisfied)
+            printer.print([`  ${describeCliOperation(entry.op, { tty: rich, repo: repo.repo })}: ${entry.drift!.message}`])
+        }
+        const flagged = queue.entries.filter(entry => entry.drift && entry.drift.status !== 'satisfied')
+        if (flagged.length) {
+          printer.warn(`${flagged.length} queued ${flagged.length === 1 ? 'operation needs' : 'operations need'} attention:`)
+          for (const entry of flagged)
+            printer.warn(`  ${describeCliOperation(entry.op, { tty: rich, repo: repo.repo })}: ${entry.drift!.message}`)
+        }
+      }
+      catch {
+        // Queue warnings are advisory; never fail a sync because of them.
+      }
+
       printer.done('Sync finished')
     }))
 }

@@ -15,7 +15,12 @@ export function colorizeAction(action: string, enabled = true): string {
 
 export interface CliOperationDisplayInput {
   action: string
-  number: number
+  number?: number
+  label?: string
+  name?: string
+  newName?: string
+  color?: string
+  description?: string | null
   title?: string
   body?: string
   labels?: string[]
@@ -32,14 +37,17 @@ export interface DescribeCliOperationOptions {
 
 export function describeCliOperation(op: CliOperationDisplayInput, options: DescribeCliOperationOptions = {}): string {
   const tty = options.tty ?? false
-  const issueRef = formatIssueRef(op.number, options.repo, tty)
+  const target = op.number != null
+    ? formatIssueRef(op.number, options.repo, tty)
+    : op.label ?? op.name ?? ''
   const action = colorizeAction(op.action, tty)
   const values = formatOperationValues(op)
+  const head = target ? `${target} ${action}` : action
 
   if (!values)
-    return `${issueRef} ${action}`
+    return head
 
-  return `${issueRef} ${action} ${values}`
+  return `${head} ${values}`
 }
 
 function formatIssueRef(number: number, repo: string | undefined, tty: boolean): string {
@@ -66,6 +74,18 @@ function formatOperationValues(op: CliOperationDisplayInput): string | undefined
     case 'remove-labels':
     case 'set-labels':
       return joinValues(op.labels)
+    case 'create-label':
+      return wrapTextValue(op.description ?? undefined)
+    case 'update-label': {
+      const parts = [
+        op.newName ? `-> ${op.newName}` : '',
+        op.color ? `#${op.color}` : '',
+        op.description ? wrapTextValue(op.description) ?? '' : '',
+      ].filter(Boolean)
+      return parts.length ? parts.join(' ') : undefined
+    }
+    case 'delete-label':
+      return undefined
     case 'add-assignees':
     case 'remove-assignees':
     case 'set-assignees':

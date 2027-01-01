@@ -52,22 +52,12 @@ const visible = computed(() => {
 
 <style scoped>
 .card-stack {
-  /* Reserve generous gutters left/right so the edge-action labels
-     ("Mark as todo", "Skip", …) have visible breathing room beside the
-     card; vertical headroom stays tighter since the top header is fixed. */
+  /* Keep the card's preferred size, but never spill into the edge-label
+     gutters Actions reserves around it. */
   width: clamp(680px, 78vw, 1280px);
-  height: clamp(480px, 86vh, 980px);
-  max-width: calc(100vw - 10rem);
-  max-height: calc(100vh - 6rem);
-}
-
-@media (max-width: 900px) {
-  .card-stack {
-    width: min(88vw, 720px);
-    height: min(80vh, 680px);
-    max-width: 88vw;
-    max-height: 80vh;
-  }
+  max-width: calc(100% - var(--cards-side-gutter, 112px) * 2);
+  height: clamp(480px, 80vh, 980px);
+  max-height: 100%;
 }
 
 .card {

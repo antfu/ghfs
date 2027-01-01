@@ -151,7 +151,7 @@ function onRepoInput() {
       <h3 class="text-sm font-medium">Saved replies</h3>
     </header>
     <p class="text-xs color-muted">
-      Canned replies for the comment composer. Press <span class="kbd">⌘</span><span class="kbd">.</span> while typing to open the picker. Supported variables in bodies: <code v-text="'{{author}}'" class="text-[11px]" /> <code v-text="'{{number}}'" class="text-[11px]" /> <code v-text="'{{title}}'" class="text-[11px]" />.
+      Canned replies for the comment composer. Press <span class="kbd">⌘</span><span class="kbd">.</span> while typing to open the picker. Supported variables in bodies: <code v-text="'{{author}}'" class="text-[0.6875rem]" /> <code v-text="'{{number}}'" class="text-[0.6875rem]" /> <code v-text="'{{title}}'" class="text-[0.6875rem]" />.
     </p>
 
     <!-- Repo templates -->
@@ -171,7 +171,7 @@ function onRepoInput() {
           Refresh
         </button>
       </div>
-      <p class="text-[11px] color-faint">
+      <p class="text-[0.6875rem] color-faint">
         Stored in <code>.github/replies.yml</code> (refined-saved-replies convention). Remember to commit changes.
       </p>
 
@@ -233,7 +233,7 @@ function onRepoInput() {
           <span :class="repoSaving ? 'i-octicon-sync-16 animate-spin' : 'i-ph-floppy-disk-duotone'" />
           <span>Save</span>
         </button>
-        <span v-if="repoSourcePath" class="text-[11px] color-faint truncate flex-1" :title="repoSourcePath">
+        <span v-if="repoSourcePath" class="text-[0.6875rem] color-faint truncate flex-1" :title="repoSourcePath">
           {{ repoSourcePath }}
         </span>
       </div>
@@ -243,7 +243,7 @@ function onRepoInput() {
         <span>{{ repoError }}</span>
       </p>
       <ul v-if="repoWarnings.length > 0" class="flex flex-col gap-0.5">
-        <li v-for="(w, i) in repoWarnings" :key="i" class="text-[11px] color-yellow-700 dark:color-yellow-300 flex items-start gap-1.5">
+        <li v-for="(w, i) in repoWarnings" :key="i" class="text-[0.6875rem] color-yellow-700 dark:color-yellow-300 flex items-start gap-1.5">
           <span class="i-ph-warning-duotone mt-0.5 shrink-0" />
           <span>{{ w }}</span>
         </li>
@@ -257,7 +257,7 @@ function onRepoInput() {
           <span class="i-ph-globe-duotone" />
           <span>Global</span>
         </h4>
-        <span class="text-[11px] color-faint">Stored in <code>~/.config/ghfs/hub.json</code>.</span>
+        <span class="text-[0.6875rem] color-faint">Stored in <code>~/.config/ghfs/hub.json</code>.</span>
       </div>
 
       <ul class="flex flex-col gap-2" data-testid="settings-templates-hub-list">

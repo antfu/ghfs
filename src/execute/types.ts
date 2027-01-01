@@ -13,7 +13,6 @@ export interface PendingOpAiOrigin {
 export interface PendingOpBase {
   number: number
   action: ActionName
-  ifUnchangedSince?: string
   origin?: PendingOpAiOrigin
 }
 
@@ -68,10 +67,39 @@ export interface PendingReactionOp extends PendingOpBase {
   target?: ReactionTarget
 }
 
+export interface PendingCreateLabelOp {
+  action: 'create-label'
+  name: string
+  color: string
+  description?: string
+}
+
+export interface PendingUpdateLabelOp {
+  action: 'update-label'
+  name: string
+  newName?: string
+  color?: string
+  /** `null` clears the description. */
+  description?: string | null
+}
+
+export interface PendingDeleteLabelOp {
+  action: 'delete-label'
+  name: string
+}
+
+export type PendingRepoLabelOp = PendingCreateLabelOp | PendingUpdateLabelOp | PendingDeleteLabelOp
+
 export interface PendingReviewOp extends PendingOpBase {
   action: 'approve' | 'request-changes' | 'review-comment'
   /** Optional for `approve`; required for `request-changes` and `review-comment`. */
   body?: string
+}
+
+export interface PendingReviewReplyOp extends PendingOpBase {
+  action: 'reply-review-comment'
+  commentId: number
+  body: string
 }
 
 export type MergeMethod = 'squash' | 'merge' | 'rebase'
@@ -84,6 +112,8 @@ export interface PendingMergeOp extends PendingOpBase {
   commitMessage?: string
 }
 
+export type PendingItemOp = Exclude<PendingOp, PendingRepoLabelOp>
+
 export type PendingOp
   = | PendingSimpleOp
     | PendingTitleOp
@@ -95,10 +125,16 @@ export type PendingOp
     | PendingLockOp
     | PendingReviewersOp
     | PendingReviewOp
+    | PendingReviewReplyOp
     | PendingMergeOp
     | PendingReactionOp
+    | PendingRepoLabelOp
 
 export type PendingFile = PendingOp[]
+
+export function isRepoLabelOp(op: PendingOp): op is PendingRepoLabelOp {
+  return op.action === 'create-label' || op.action === 'update-label' || op.action === 'delete-label'
+}
 
 export const PR_ONLY_ACTIONS: ActionName[] = [
   'request-reviewers',
@@ -108,11 +144,12 @@ export const PR_ONLY_ACTIONS: ActionName[] = [
   'approve',
   'request-changes',
   'review-comment',
+  'reply-review-comment',
   'merge',
   'enqueue-merge',
 ]
 
-export const ACTIONS_WITH_BODY: ActionName[] = ['set-body', 'add-comment', 'close-with-comment', 'approve', 'request-changes', 'review-comment']
+export const ACTIONS_WITH_BODY: ActionName[] = ['set-body', 'add-comment', 'close-with-comment', 'approve', 'request-changes', 'review-comment', 'reply-review-comment']
 export const ACTIONS_WITH_LABELS: ActionName[] = ['add-labels', 'remove-labels', 'set-labels']
 export const ACTIONS_WITH_ASSIGNEES: ActionName[] = ['add-assignees', 'remove-assignees', 'set-assignees']
 export const ACTIONS_WITH_REVIEWERS: ActionName[] = ['request-reviewers', 'remove-reviewers']

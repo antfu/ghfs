@@ -3,9 +3,14 @@ import { ref } from 'vue'
 const paletteOpen = ref(false)
 const query = ref('')
 const selectedIndex = ref(0)
+const sourceShortcuts = ref<string[]>([])
 
 export function useCommandPalette() {
   function open() {
+    // Capture reachable targets before the palette itself hides its siblings.
+    sourceShortcuts.value = Array.from(document.querySelectorAll<HTMLElement>('[data-shortcut]'))
+      .filter(el => !el.closest('[aria-hidden="true"], [inert]'))
+      .map(el => el.dataset.shortcut!)
     query.value = ''
     selectedIndex.value = 0
     paletteOpen.value = true
@@ -23,6 +28,7 @@ export function useCommandPalette() {
   }
   return {
     paletteOpen,
+    sourceShortcuts,
     query,
     selectedIndex,
     open,

@@ -57,12 +57,7 @@ const editingCommentId = ref<string | null>(null)
 const editingDraft = ref('')
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const templatePickerOpen = ref(false)
-const templatePicker = ref<{
-  next: () => void
-  prev: () => void
-  confirm: () => boolean
-  close: () => void
-} | null>(null)
+const templatePicker = ref<InstanceType<typeof PanelDetailTemplatePicker> | null>(null)
 
 const templateContext = computed(() => ({
   author: item.value?.author ?? null,
@@ -157,34 +152,10 @@ function insertTemplate(text: string) {
   el.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-function onTextareaKeydown(event: KeyboardEvent) {
-  // Forward navigation keys to the picker when slash mode is active.
-  if (!slashActive.value || !templatePicker.value)
-    return
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    event.stopPropagation()
-    templatePicker.value.next()
-    return
-  }
-  if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    event.stopPropagation()
-    templatePicker.value.prev()
-    return
-  }
-  if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
-    if (templatePicker.value.confirm()) {
-      event.preventDefault()
-      event.stopPropagation()
-    }
-    return
-  }
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    endSlash()
-  }
+function onPickerKeydown(event: KeyboardEvent) {
+  // Slash mode and the Cards dialog can keep focus outside the popup.
+  if (templatePickerOpen.value)
+    templatePicker.value?.onKeydown(event)
 }
 
 function onTemplatePickerCancel() {
@@ -216,6 +187,12 @@ const draftHasContent = computed(() => {
   if (editingCommentId.value)
     return false
   return commentDraft.value.trim().length > 0
+})
+
+const closeLabel = computed(() => {
+  if (pending.direction.value === 'reopen')
+    return 'Cancel reopen'
+  return draftHasContent.value ? 'Close with comment' : `Close ${kindLabel.value}`
 })
 
 const reviewMenuOpen = ref(false)
@@ -406,6 +383,7 @@ defineExpose({ startEditing, focus })
     :external-focus="slashActive"
     @pick="insertTemplate"
     @cancel="onTemplatePickerCancel"
+    @focus-composer="focus"
   >
     <div
       class="border border-base rounded-lg bg-base transition"
@@ -427,13 +405,11 @@ defineExpose({ startEditing, focus })
         @keyup.arrow-up="onTextareaSelectionChange"
         @keyup.arrow-down="onTextareaSelectionChange"
         @click="onTextareaSelectionChange"
-        @keydown="onTextareaKeydown"
+        @keydown="onPickerKeydown"
         @keydown.meta.enter.exact.prevent.stop="submitComment"
         @keydown.ctrl.enter.exact.prevent.stop="submitComment"
         @keydown.meta.shift.enter.prevent.stop="closeWithComment"
         @keydown.ctrl.shift.enter.prevent.stop="closeWithComment"
-        @keydown.meta.period.exact.prevent.stop="templatePickerOpen = true"
-        @keydown.ctrl.period.exact.prevent.stop="templatePickerOpen = true"
       />
       <UiWithCommand
         command="comment.focus"
@@ -441,23 +417,29 @@ defineExpose({ startEditing, focus })
         class="absolute bottom-2 right-2 pointer-events-none peer-focus:op0 transition-opacity"
       />
     </div>
-    <div class="flex items-center gap-2 px-2 py-1.5 border-t border-base">
+    <div
+      class="composer-actions flex flex-wrap items-center gap-2 px-2 py-1.5 border-t border-base"
+      :class="{ 'has-review': kind === 'pull' && !editingCommentId }"
+    >
       <button
         type="button"
         class="inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs color-muted hover:color-active hover:bg-active focus-visible:bg-active focus-visible:color-active outline-none transition"
         :class="{ 'bg-active color-active': templatePickerOpen }"
         :aria-haspopup="true"
         :aria-expanded="templatePickerOpen"
-        aria-label="Insert saved reply (⌘.)"
+        aria-label="Insert saved reply"
+        v-tooltip="'Saved replies'"
+        data-shortcut="saved-replies"
         data-testid="comment-template-trigger"
-        title="Insert saved reply (⌘.)"
+        @keydown="onPickerKeydown"
         @click="templatePickerOpen = !templatePickerOpen"
       >
         <span class="i-ph-chat-circle-text-duotone text-base" />
-        <span>Saved replies</span>
+        <span class="composer-saved-label">Saved replies</span>
+        <UiKbd command="comment.saved-replies" focus-shortcut="comment-draft" class="composer-saved-kbd" />
       </button>
       <span v-if="editingCommentId" class="text-xs color-muted">Editing a queued comment</span>
-      <div class="flex-1" />
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
       <button
         v-if="editingCommentId"
         type="button"
@@ -471,13 +453,15 @@ defineExpose({ startEditing, focus })
         type="button"
         class="btn-action text-sm"
         :disabled="submitting"
+        :aria-label="closeLabel"
+        v-tooltip="closeLabel"
         @click="closeWithComment"
       >
         <span class="i-octicon-x-circle-16 color-red-500 dark:color-red-400" />
-        <span v-if="pending.direction.value === 'reopen'">Cancel reopen</span>
-        <span v-else-if="draftHasContent">Close with comment</span>
-        <span v-else>Close {{ kindLabel }}</span>
-        <UiKbd keys="⌘ ⇧ ↵" tone="muted" />
+        <span v-if="pending.direction.value === 'reopen'" class="composer-close-label">Cancel reopen</span>
+        <span v-else-if="draftHasContent" class="composer-close-label">Close with comment</span>
+        <span v-else class="composer-close-label">Close {{ kindLabel }}</span>
+        <UiKbd keys="⌘ ⇧ ↵" tone="muted" focus-shortcut="comment-draft" class="composer-close-kbd" />
       </button>
       <button
         v-else
@@ -503,10 +487,11 @@ defineExpose({ startEditing, focus })
           :disabled="submitting"
           aria-haspopup="menu"
           :aria-expanded="reviewMenuOpen"
-          title="Submit a review"
+          aria-label="Review changes"
+          v-tooltip="'Review changes'"
         >
           <span class="i-octicon-eye-16" />
-          <span>Review changes</span>
+          <span class="composer-review-label">Review changes</span>
           <span class="i-octicon-triangle-down-16 op60" />
         </button>
         <template #popper>
@@ -559,14 +544,96 @@ defineExpose({ startEditing, focus })
         type="button"
         class="btn-primary text-sm"
         :disabled="!commentDraft.trim() || submitting"
+        v-tooltip="editingCommentId ? 'Update comment' : 'Comment'"
         @click="submitComment"
       >
         <span class="i-octicon-comment-16" />
-        <span v-if="editingCommentId">Update comment</span>
-        <span v-else>Comment</span>
-        <UiKbd keys="⌘ ↵" tone="muted" />
+        <span v-if="editingCommentId" class="composer-comment-label">Update comment</span>
+        <span v-else class="composer-comment-label">Comment</span>
+        <UiKbd keys="⌘ ↵" tone="muted" focus-shortcut="comment-draft" class="composer-comment-kbd" />
       </button>
+      </div>
     </div>
     </div>
   </PanelDetailTemplatePicker>
 </template>
+
+<style scoped>
+.composer-actions {
+  container-type: inline-size;
+  container-name: composer-actions;
+}
+
+@container composer-actions (max-width: 760px) {
+  .has-review .composer-close-label,
+  .has-review .composer-review-label {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 580px) {
+  .composer-actions:not(.has-review) .composer-close-label {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 520px) {
+  .has-review .composer-close-kbd {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 460px) {
+  .has-review .composer-comment-kbd {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 450px) {
+  .composer-actions:not(.has-review) .composer-close-kbd {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 420px) {
+  .has-review .composer-saved-label {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 380px) {
+  .composer-actions:not(.has-review) .composer-comment-kbd {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 340px) {
+  .composer-actions:not(.has-review) .composer-comment-label {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 330px) {
+  .has-review .composer-saved-kbd {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 280px) {
+  .has-review .composer-comment-label {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 270px) {
+  .composer-actions:not(.has-review) .composer-saved-label {
+    display: none;
+  }
+}
+
+@container composer-actions (max-width: 190px) {
+  .composer-actions:not(.has-review) .composer-saved-kbd {
+    display: none;
+  }
+}
+</style>

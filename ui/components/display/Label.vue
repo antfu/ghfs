@@ -35,8 +35,11 @@ const style = computed(() => {
 
 <template>
   <span
-    class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium leading-none"
+    class="inline-flex items-center min-w-0 max-w-full rounded-full border px-2 py-0.5 text-xs font-medium leading-none"
     :class="{ 'badge-color-neutral border-transparent': !style }"
     :style="style"
-  >{{ name }}</span>
+    v-tooltip="name"
+  >
+    <span class="min-w-0 truncate">{{ name }}</span>
+  </span>
 </template>

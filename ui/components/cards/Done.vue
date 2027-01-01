@@ -67,7 +67,6 @@ async function executeNow() {
     for (const [projectId, ids] of byProject) {
       await rpc.$call('ghfs:execute-queue', projectId, {
         entryIds: ids,
-        continueOnError: true,
       })
     }
     executed.value = true

@@ -31,7 +31,7 @@ const totalDeletions = computed(() => files.value.reduce((sum, f) => sum + (f.de
     >
       <template #hint>
         <p class="text-xs color-muted max-w-md">
-          Set <code class="font-mono text-[11px] bg-#8881 px-1 py-0.5 rounded">sync.patches</code> to <code class="font-mono text-[11px] bg-#8881 px-1 py-0.5 rounded">'all'</code> in your ghfs config to include closed PR patches.
+          Set <code class="font-mono text-[0.6875rem] bg-#8881 px-1 py-0.5 rounded">sync.patches</code> to <code class="font-mono text-[0.6875rem] bg-#8881 px-1 py-0.5 rounded">'all'</code> in your ghfs config to include closed PR patches.
         </p>
       </template>
     </UiEmptyState>

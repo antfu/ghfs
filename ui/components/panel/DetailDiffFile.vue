@@ -52,7 +52,7 @@ const statusLabel = computed(() => {
         <tbody>
           <template v-for="(chunk, ci) in file.chunks" :key="ci">
             <tr class="bg-primary-500/8 dark:bg-primary-400/8">
-              <td colspan="3" class="px-3 py-1 color-muted text-[11px]">{{ chunk.content }}</td>
+              <td colspan="3" class="px-3 py-1 color-muted text-[0.6875rem]">{{ chunk.content }}</td>
             </tr>
             <tr
               v-for="(change, gi) in chunk.changes"

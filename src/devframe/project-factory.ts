@@ -4,6 +4,7 @@ import type { RepositoryProvider } from '../types/provider'
 import type { ProjectBroadcast, ProjectContext } from './project-context'
 import { resolve } from 'pathe'
 import { getExecuteFile } from '../config/load'
+import { observeQueueSnapshots } from '../core/queue-state'
 import { createRepositoryProvider } from '../providers/factory'
 import { createRemotePoller } from '../server/poller'
 import { buildQueueState } from '../server/queue-builder'
@@ -94,6 +95,12 @@ export async function buildProjectContext(options: BuildProjectOptions): Promise
       broadcast.onSyncStateChange(state)
     },
     onQueueChange: async () => {
+      try {
+        await observeQueueSnapshots({ storageDirAbsolute, executeFilePath })
+      }
+      catch {
+        // Observation is best-effort; queue display still reflects current files.
+      }
       const queue = await buildQueueState({ storageDirAbsolute, executeFilePath })
       broadcast.onQueueChange(queue)
     },

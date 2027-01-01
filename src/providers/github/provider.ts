@@ -8,6 +8,8 @@ import type {
   ProviderItem,
   ProviderItemSnapshot,
   ProviderLabel,
+  ProviderLabelCreateInput,
+  ProviderLabelUpdateInput,
   ProviderLockReason,
   ProviderMilestone,
   ProviderPullMetadata,
@@ -15,6 +17,7 @@ import type {
   ProviderRepository,
   ProviderReviewComment,
   ProviderReviewDecision,
+  ProviderReviewerState,
   ProviderReviewState,
   ProviderTimelineEvent,
   ProviderTimelineSource,
@@ -80,6 +83,9 @@ export function createGitHubProvider(options: CreateGitHubProviderOptions): Repo
     actionAddLabels: (number, labels) => actionAddLabels(octokit, owner, repo, number, labels, bumpRequestCount),
     actionRemoveLabels: (number, labels) => actionRemoveLabels(octokit, owner, repo, number, labels, bumpRequestCount),
     actionSetLabels: (number, labels) => actionSetLabels(octokit, owner, repo, number, labels, bumpRequestCount),
+    actionCreateLabel: input => actionCreateLabel(octokit, owner, repo, input, bumpRequestCount),
+    actionUpdateLabel: input => actionUpdateLabel(octokit, owner, repo, input, bumpRequestCount),
+    actionDeleteLabel: name => actionDeleteLabel(octokit, owner, repo, name, bumpRequestCount),
     actionAddAssignees: (number, assignees) => actionAddAssignees(octokit, owner, repo, number, assignees, bumpRequestCount),
     actionRemoveAssignees: (number, assignees) => actionRemoveAssignees(octokit, owner, repo, number, assignees, bumpRequestCount),
     actionSetAssignees: (number, assignees) => actionSetAssignees(octokit, owner, repo, number, assignees, bumpRequestCount),
@@ -94,6 +100,7 @@ export function createGitHubProvider(options: CreateGitHubProviderOptions): Repo
     actionApprove: (number, body) => actionSubmitReview(octokit, owner, repo, number, 'APPROVE', body, bumpRequestCount),
     actionRequestChanges: (number, body) => actionSubmitReview(octokit, owner, repo, number, 'REQUEST_CHANGES', body, bumpRequestCount),
     actionReviewComment: (number, body) => actionSubmitReview(octokit, owner, repo, number, 'COMMENT', body, bumpRequestCount),
+    actionReplyReviewComment: (number, commentId, body) => actionReplyReviewComment(octokit, owner, repo, number, commentId, body, bumpRequestCount),
     actionMerge: (number, mergeOptions) => actionMerge(octokit, owner, repo, number, mergeOptions, bumpRequestCount),
     actionEnqueueMerge: number => actionEnqueueMerge(octokit, owner, repo, number, bumpRequestCount),
     actionAddReaction: (number, reaction, target) =>
@@ -204,7 +211,7 @@ async function fetchPullMetadata(
 
   const pull = result.data as GitHubPull
   const requestedReviewers = pull.requested_reviewers.map(reviewer => reviewer.login)
-  const reviewDecision = await fetchPullReviewDecision(octokit, owner, repo, number, requestedReviewers.length > 0, bumpRequestCount)
+  const reviewInfo = await fetchPullReviewInfo(octokit, owner, repo, number, requestedReviewers.length > 0, bumpRequestCount)
 
   return {
     isDraft: pull.draft,
@@ -215,25 +222,32 @@ async function fetchPullMetadata(
     requestedReviewers,
     mergeable: pull.mergeable ?? null,
     mergeableState: pull.mergeable_state ?? 'unknown',
-    reviewDecision,
+    reviewDecision: reviewInfo.decision,
+    ...(reviewInfo.reviewerStates !== undefined ? { reviewerStates: reviewInfo.reviewerStates } : {}),
   }
 }
 
+interface PullReviewInfo {
+  decision: ProviderReviewDecision | null
+  reviewerStates?: ProviderReviewerState[]
+}
+
 /**
- * Resolves the aggregate review decision. Prefers GitHub's own
+ * Resolves the aggregate review decision and each reviewer's latest state from
+ * a single GraphQL query. For the aggregate, prefers GitHub's own
  * `reviewDecision` (set only when branch protection requires reviews); when
  * absent, derives the answer from `latestOpinionatedReviews` (latest
- * non-dismissed review per reviewer). Returns `null` when neither GraphQL
- * succeeds nor any signal is present.
+ * non-dismissed review per reviewer). Returns `null` decision when GraphQL
+ * fails and no signal is present.
  */
-async function fetchPullReviewDecision(
+async function fetchPullReviewInfo(
   octokit: Octokit,
   owner: string,
   repo: string,
   number: number,
   hasRequestedReviewers: boolean,
   bumpRequestCount: BumpRequestCount,
-): Promise<ProviderReviewDecision | null> {
+): Promise<PullReviewInfo> {
   try {
     bumpRequestCount()
     const data = await octokit.graphql<{
@@ -241,7 +255,10 @@ async function fetchPullReviewDecision(
         pullRequest: {
           reviewDecision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
           latestOpinionatedReviews: {
-            nodes: Array<{ state: string } | null>
+            nodes: Array<{ state: string, author?: { login: string } | null, submittedAt?: string } | null>
+          } | null
+          reviews: {
+            nodes: Array<{ state: string, author?: { login: string } | null, submittedAt?: string } | null>
           } | null
         } | null
       } | null
@@ -251,7 +268,17 @@ async function fetchPullReviewDecision(
           pullRequest(number: $number) {
             reviewDecision
             latestOpinionatedReviews(first: 100, writersOnly: false) {
-              nodes { state }
+              nodes {
+                state
+                author { login }
+              }
+            }
+            reviews(last: 100) {
+              nodes {
+                state
+                author { login }
+                submittedAt
+              }
             }
           }
         }
@@ -261,31 +288,52 @@ async function fetchPullReviewDecision(
 
     const pr = data.repository?.pullRequest
     if (!pr)
-      return null
+      return { decision: null }
+
+    const reviewerStates = mapReviewerStates(pr.reviews?.nodes ?? pr.latestOpinionatedReviews?.nodes)
 
     if (pr.reviewDecision === 'APPROVED')
-      return 'approved'
+      return { decision: 'approved', reviewerStates }
     if (pr.reviewDecision === 'CHANGES_REQUESTED')
-      return 'changes_requested'
+      return { decision: 'changes_requested', reviewerStates }
     if (pr.reviewDecision === 'REVIEW_REQUIRED')
-      return 'review_required'
+      return { decision: 'review_required', reviewerStates }
 
     const states = (pr.latestOpinionatedReviews?.nodes ?? [])
       .map(node => node?.state)
       .filter((s): s is string => Boolean(s))
 
     if (states.includes('CHANGES_REQUESTED'))
-      return 'changes_requested'
+      return { decision: 'changes_requested', reviewerStates }
     if (states.includes('APPROVED'))
-      return 'approved'
+      return { decision: 'approved', reviewerStates }
     if (hasRequestedReviewers)
-      return 'review_required'
+      return { decision: 'review_required', reviewerStates }
 
-    return null
+    return { decision: null, reviewerStates }
   }
   catch {
-    return null
+    return { decision: null }
   }
+}
+
+function mapReviewerStates(
+  nodes: Array<{ state: string, author?: { login: string } | null, submittedAt?: string } | null> | null | undefined,
+): ProviderReviewerState[] {
+  const byLogin = new Map<string, { state: ProviderReviewState, submittedAt: string }>()
+  for (const node of nodes ?? []) {
+    const login = node?.author?.login
+    if (!node || !login)
+      continue
+    const submittedAt = node.submittedAt ?? ''
+    const previous = byLogin.get(login)
+    if (previous?.submittedAt && submittedAt && submittedAt < previous.submittedAt)
+      continue
+    byLogin.set(login, { state: normalizeReviewState(node.state), submittedAt })
+  }
+  return [...byLogin.entries()]
+    .map(([login, { state }]) => ({ login, state }))
+    .sort((a, b) => a.login.localeCompare(b.login))
 }
 
 async function fetchPullPatch(
@@ -449,11 +497,30 @@ async function fetchItemSnapshot(
   })
 
   const issue = result.data as GitHubIssue
-  return {
+  const snapshot: ProviderItemSnapshot = {
     number,
     kind: issue.pull_request ? 'pull' : 'issue',
     updatedAt: issue.updated_at ?? null,
+    title: issue.title,
+    body: issue.body ?? '',
+    state: issue.state === 'closed' ? 'closed' : 'open',
+    labels: Array.isArray(issue.labels) ? issue.labels.map(label => typeof label === 'string' ? label : label.name).filter((name): name is string => Boolean(name)) : [],
+    assignees: Array.isArray(issue.assignees) ? issue.assignees.map(assignee => assignee.login).filter((login): login is string => Boolean(login)) : [],
+    milestone: issue.milestone ? issue.milestone.title : null,
+    locked: Boolean((issue as { locked?: boolean }).locked || (issue as { active_lock_reason?: string | null }).active_lock_reason),
   }
+  if (issue.pull_request) {
+    try {
+      const pull = await octokit.rest.pulls.get({ owner, repo, pull_number: number })
+      snapshot.isDraft = pull.data.draft
+      snapshot.merged = pull.data.merged
+      snapshot.requestedReviewers = (pull.data.requested_reviewers ?? []).map(reviewer => reviewer.login)
+    }
+    catch {
+      // Best-effort snapshot enrichment for pull-only states.
+    }
+  }
+  return snapshot
 }
 
 async function fetchRepository(octokit: Octokit, owner: string, repo: string, bumpRequestCount: BumpRequestCount): Promise<ProviderRepository> {
@@ -661,6 +728,52 @@ async function actionSetLabels(
   await octokit.rest.issues.setLabels({ owner, repo, issue_number: number, labels })
 }
 
+async function actionCreateLabel(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  input: ProviderLabelCreateInput,
+  bumpRequestCount: BumpRequestCount,
+): Promise<void> {
+  bumpRequestCount()
+  await octokit.rest.issues.createLabel({
+    owner,
+    repo,
+    name: input.name,
+    color: input.color,
+    ...(input.description !== undefined ? { description: input.description } : {}),
+  })
+}
+
+async function actionUpdateLabel(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  input: ProviderLabelUpdateInput,
+  bumpRequestCount: BumpRequestCount,
+): Promise<void> {
+  bumpRequestCount()
+  await octokit.rest.issues.updateLabel({
+    owner,
+    repo,
+    name: input.name,
+    ...(input.newName !== undefined ? { new_name: input.newName } : {}),
+    ...(input.color !== undefined ? { color: input.color } : {}),
+    ...(input.description !== undefined ? { description: input.description ?? '' } : {}),
+  })
+}
+
+async function actionDeleteLabel(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  name: string,
+  bumpRequestCount: BumpRequestCount,
+): Promise<void> {
+  bumpRequestCount()
+  await octokit.rest.issues.deleteLabel({ owner, repo, name })
+}
+
 async function ensureLabelsExist(
   octokit: Octokit,
   owner: string,
@@ -844,6 +957,25 @@ async function actionConvertToDraft(
   })
 }
 
+async function actionReplyReviewComment(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  pullNumber: number,
+  commentId: number,
+  body: string,
+  bumpRequestCount: BumpRequestCount,
+): Promise<void> {
+  bumpRequestCount()
+  await octokit.rest.pulls.createReplyForReviewComment({
+    owner,
+    repo,
+    pull_number: pullNumber,
+    comment_id: commentId,
+    body,
+  })
+}
+
 async function actionSubmitReview(
   octokit: Octokit,
   owner: string,
@@ -968,6 +1100,7 @@ function mapIssue(issue: GitHubIssue): ProviderItem {
     assignees: (issue.assignees ?? []).map(assignee => assignee.login),
     milestone: issue.milestone?.title ?? null,
     reactions: mapReactions(issue.reactions),
+    locked: Boolean((issue as { locked?: boolean }).locked || (issue as { active_lock_reason?: string | null }).active_lock_reason),
   }
 }
 

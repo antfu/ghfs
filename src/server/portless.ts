@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { request as httpRequest } from 'node:http'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -66,6 +67,59 @@ async function runPortless(args: string[]): Promise<string> {
   }
 }
 
+interface ProxyEndpoint {
+  port: number
+  tls: boolean
+}
+
+function parseProxyEndpoint(url: string): ProxyEndpoint | undefined {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  }
+  catch {
+    return undefined
+  }
+  const tls = parsed.protocol === 'https:'
+  const port = parsed.port ? Number(parsed.port) : (tls ? 443 : 80)
+  return { port, tls }
+}
+
+function probeProxy(endpoint: ProxyEndpoint): Promise<boolean> {
+  return new Promise((resolve) => {
+    const req = httpRequest(
+      {
+        hostname: '127.0.0.1',
+        port: endpoint.port,
+        path: '/',
+        method: 'HEAD',
+        timeout: 1000,
+      },
+      (res) => {
+        res.resume()
+        resolve(res.headers['x-portless'] === '1')
+      },
+    )
+    req.on('error', () => resolve(false))
+    req.on('timeout', () => {
+      req.destroy()
+      resolve(false)
+    })
+    req.end()
+  })
+}
+
+async function ensureProxyRunning(url: string): Promise<void> {
+  const endpoint = parseProxyEndpoint(url)
+  if (!endpoint || await probeProxy(endpoint))
+    return
+
+  const args = ['proxy', 'start', '--port', String(endpoint.port)]
+  if (!endpoint.tls)
+    args.push('--no-tls')
+  await runPortless(args)
+}
+
 export async function registerPortlessRoute(
   options: RegisterPortlessRouteOptions,
 ): Promise<PortlessRoute> {
@@ -77,14 +131,33 @@ export async function registerPortlessRoute(
   await runPortless(['alias', hostname, String(options.port)])
 
   let url = fallbackUrl
+  let resolvedUrl: string | undefined
   try {
-    const stdout = await runPortless(['get', hostname])
+    // `portless alias` does not apply git worktree prefixes. Keep `get` on
+    // the same plain name so the advertised URL matches the registered route.
+    const stdout = await runPortless(['get', hostname, '--no-worktree'])
     const resolved = stdout.trim().split(/\r?\n/).pop()?.trim()
     if (resolved && /^https?:\/\//.test(resolved))
-      url = resolved
+      resolvedUrl = resolved
   }
   catch {
     // If `portless get` fails we still return the best-effort fallback URL.
+  }
+
+  if (resolvedUrl) {
+    url = resolvedUrl
+    try {
+      await ensureProxyRunning(url)
+    }
+    catch (error) {
+      try {
+        await runPortless(['alias', '--remove', hostname])
+      }
+      catch {
+        // cleanup should not mask the proxy start error
+      }
+      throw error
+    }
   }
 
   let unregistered = false

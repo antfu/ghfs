@@ -15,11 +15,14 @@ const props = withDefaults(defineProps<{
   closeOnBackdrop?: boolean
   closeOnEscape?: boolean
   hideClose?: boolean
+  /** Render above other open dialogs regardless of portal mount order. */
+  topLayer?: boolean
 }>(), {
   width: 'w-[min(92vw,32rem)]',
   maxHeight: 'max-h-[80vh]',
   closeOnBackdrop: true,
   closeOnEscape: true,
+  topLayer: false,
 })
 
 const sizeClass = computed(() => props.height ?? props.maxHeight)
@@ -51,13 +54,14 @@ function close() {
   <DialogRoot v-model:open="open">
     <DialogPortal>
       <DialogOverlay
-        class="fixed inset-0 bg-black/40 backdrop-blur-sm z-modal-backdrop"
+        class="fixed inset-0 bg-black/40 backdrop-blur-sm"
+        :class="topLayer ? 'z-modal-top-backdrop' : 'z-modal-backdrop'"
         @click="closeOnBackdrop ? close() : null"
       />
       <DialogContent
         :data-testid="dataTestid"
-        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 panel-card shadow-xl z-modal-content flex flex-col overflow-hidden"
-        :class="[width, sizeClass]"
+        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 panel-card shadow-xl flex flex-col overflow-hidden"
+        :class="[width, sizeClass, topLayer ? 'z-modal-top-content' : 'z-modal-content']"
         @escape-key-down="closeOnEscape ? null : onEscape($event)"
         @pointer-down-outside="closeOnBackdrop ? null : (event: Event) => event.preventDefault()"
         @interact-outside="onInteractOutside"

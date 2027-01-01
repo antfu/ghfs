@@ -29,9 +29,9 @@ const config = computed(() => {
 <template>
   <span
     :class="`badge-color-${config.color}`"
-    class="uppercase tracking-wide text-[10px]"
+    class="uppercase tracking-wide text-[0.625rem]"
   >
-    <span v-if="config.icon" :class="config.icon" class="mr-1 text-[10px]" />
+    <span v-if="config.icon" :class="config.icon" class="mr-1 text-[0.625rem]" />
     {{ config.label }}
   </span>
 </template>

@@ -5,6 +5,7 @@ import type {
   ProviderComment,
   ProviderItem,
   ProviderReviewComment,
+  ProviderReviewerState,
   ProviderTimelineEvent,
 } from '../../../src/types/provider'
 import { renderMarkdown } from '../../composables/useMarkdown'
@@ -12,6 +13,7 @@ import DisplayAuthor from '../display/Author.vue'
 import DisplayDateBadge from '../display/DateBadge.vue'
 import PanelDetailMergeWidget from './DetailMergeWidget.vue'
 import PanelDetailReactions from './DetailReactions.vue'
+import PanelDetailReviewers from './DetailReviewers.vue'
 import PanelDetailTimeline from './DetailTimeline.vue'
 
 interface Props {
@@ -19,6 +21,7 @@ interface Props {
   comments: ProviderComment[]
   timeline?: ProviderTimelineEvent[]
   reviewComments?: ProviderReviewComment[]
+  reviewerStates?: ProviderReviewerState[]
   pendingComments?: QueueEntry[]
 }
 
@@ -60,6 +63,11 @@ const hasAnyActivity = computed(() =>
         </div>
       </div>
     </section>
+
+    <PanelDetailReviewers
+      v-if="item.kind === 'pull' && reviewerStates?.length"
+      :reviewers="reviewerStates"
+    />
 
     <section v-if="hasAnyActivity" class="px-6 pb-6">
       <PanelDetailTimeline

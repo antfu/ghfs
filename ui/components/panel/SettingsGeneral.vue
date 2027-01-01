@@ -83,10 +83,10 @@ const intervalDisplay = computed(() => {
         <span class="text-xs color-faint">·</span>
         <span class="text-xs color-muted" data-testid="settings-auto-sync-display">{{ intervalDisplay }}</span>
       </div>
-      <p class="text-[11px] color-faint">Range: 1–60 minutes. Set to 0 to disable.</p>
+      <p class="text-[0.6875rem] color-faint">Range: 1–60 minutes. Set to 0 to disable.</p>
       <p
         v-if="offline"
-        class="text-[11px] color-yellow-700 dark:color-yellow-300 flex items-center gap-1"
+        class="text-[0.6875rem] color-yellow-700 dark:color-yellow-300 flex items-center gap-1"
         data-testid="settings-auto-sync-offline"
       >
         <span class="i-ph-cloud-slash-duotone" />

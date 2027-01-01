@@ -110,10 +110,10 @@ Example `.github/replies.yml`:
 `ghfs execute` merges operations from multiple sources:
 
 1. `execute.md` (human-friendly commands)
-2. `per-issue` markdown frontmatter changes (from `.ghfs/issues/**/*.md` and `.ghfs/pulls/**/*.md`)
+2. `mirror` markdown frontmatter edits (from `.ghfs/issues/**/*.md` and `.ghfs/pulls/**/*.md`)
 3. `execute.yml` (explicit YAML operations)
 
-Note: execution merge order is `execute.yml` -> `execute.md` -> `per-issue` generated operations.
+Note: execution merge order is `execute.yml` -> `execute.md` -> `mirror` generated operations.
 
 ### 1) `execute.md` (recommended)
 
@@ -134,7 +134,7 @@ Action names in both `execute.yml` and `execute.md` are case-insensitive and sup
 
 `execute.md` also supports comment lines with `#` and `//`, plus HTML comment blocks using `<!-- ... -->`. These comments are preserved when operations are rewritten.
 
-### 2) Per-issue operations
+### 2) Mirror edits
 
 Edit frontmatter directly in issue/PR markdown files:
 

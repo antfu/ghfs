@@ -1,13 +1,18 @@
+import type { OperationEvaluation, RepoLabelInfo } from '../core/operation-evaluate'
+import type { LocatedOperation } from '../core/operations'
+import type { OperationSnapshot } from '../core/queue-state'
 import type { PendingOp } from '../execute/types'
-import type { QueueEntry, QueueSource, QueueState } from './types'
+import type { QueueEntry, QueueState } from './types'
 import { hash } from 'ohash'
-import { join } from 'pathe'
-import { EXECUTE_MD_FILE_NAME } from '../constants'
-import { readExecuteMdFile } from '../execute/sources/execute-md'
-import { loadPerItemSource } from '../execute/sources/per-item'
-import { readAndValidateExecuteFileWithSource } from '../execute/validate'
+import { currentItemFromTracked, evaluateOperation, evaluateRepoLabelOperation, normalizeRepoLabels } from '../core/operation-evaluate'
+import { operationSignature } from '../core/operations'
+import { loadQueueSourcesView } from '../core/queue-sources'
+import { loadQueueState } from '../core/queue-state'
+import { toPublicSourceConflictGroup } from '../core/source-conflicts'
+import { journalOperationKey } from '../execute/journal'
+import { isRepoLabelOp } from '../execute/types'
+import { loadRepoSnapshot } from '../sync/repo-snapshot'
 import { loadSyncState } from '../sync/state'
-import { pathExists } from '../utils/fs'
 
 export interface BuildQueueStateOptions {
   storageDirAbsolute: string
@@ -16,56 +21,109 @@ export interface BuildQueueStateOptions {
 
 export async function buildQueueState(options: BuildQueueStateOptions): Promise<QueueState> {
   const { storageDirAbsolute, executeFilePath } = options
-  const executeMdPath = join(storageDirAbsolute, EXECUTE_MD_FILE_NAME)
-  const [yml, md, perItem, syncState] = await Promise.all([
-    readYmlOps(executeFilePath),
-    readMdOps(executeMdPath),
-    loadPerItemSource(storageDirAbsolute),
-    loadSyncState(storageDirAbsolute),
+  const syncState = await loadSyncState(storageDirAbsolute)
+  const [queueFile, repoSnapshot, view] = await Promise.all([
+    loadQueueState(storageDirAbsolute),
+    loadRepoSnapshot(storageDirAbsolute),
+    loadQueueSourcesView({
+      storageDirAbsolute,
+      executeFilePath,
+      syncState,
+      ymlErrors: 'warn',
+    }),
   ])
+  const repoLabels = repoSnapshot ? normalizeRepoLabels(repoSnapshot.labels) : undefined
 
-  const entries: QueueEntry[] = []
-  const titleOf = (op: PendingOp): string | undefined => syncState.items[String(op.number)]?.data.item.title
-  for (const [index, op] of yml.ops.entries())
-    entries.push(buildEntry(op, 'execute.yml', index, undefined, titleOf(op)))
-  for (const [index, op] of md.ops.entries())
-    entries.push(buildEntry(op, 'execute.md', index, undefined, titleOf(op)))
-  for (const [index, op] of perItem.ops.entries()) {
-    const filePath = syncState.items[String(op.number)]?.filePath
-    entries.push(buildEntry(op, 'per-item', index, filePath, titleOf(op)))
-  }
+  const { merged, conflicts: conflictDetection } = view
+  const entries: QueueEntry[] = merged.map((item, index) => {
+    const filePath = item.primary.source === 'mirror'
+      ? item.primary.filePath ?? fallbackMirrorFilePath(item.op, syncState)
+      : undefined
+    const conflictMatch = conflictDetection.byEntry.get(index)
+    const journalEntry = queueFile.journal[journalOperationKey(item.op)]
+    const status = conflictMatch
+      ? 'needs-confirmation' as const
+      : journalEntry && !['applied', 'pending'].includes(journalEntry.status)
+        ? journalEntry.status
+        : undefined
+    const statusMessage = conflictMatch?.message ?? journalEntry?.message
+    const signature = operationSignature(item.op)
+    const drift = conflictMatch
+      ? undefined
+      : evaluateSyncDrift(item.op, queueFile.snapshots[signature], syncState, repoLabels, repoSnapshot?.repository?.merge_queue_enabled ?? null)
+    return buildEntry(item, index, filePath, titleOf(item.op, syncState), { status, statusMessage, drift, sourceConflict: conflictMatch })
+  })
 
   return {
     entries,
-    warnings: [...yml.warnings, ...md.warnings, ...perItem.warnings],
+    extractions: view.mirror.extractions,
+    warnings: view.warnings,
+    sourceConflicts: conflictDetection.groups.map(toPublicSourceConflictGroup),
     upCount: entries.length,
   }
 }
 
-async function readYmlOps(path: string): Promise<{ ops: PendingOp[], warnings: string[] }> {
-  if (!await pathExists(path))
-    return { ops: [], warnings: [] }
-  try {
-    const result = await readAndValidateExecuteFileWithSource(path)
-    return { ops: result.ops, warnings: [] }
+function evaluateSyncDrift(
+  op: PendingOp,
+  snapshot: OperationSnapshot | undefined,
+  syncState: Awaited<ReturnType<typeof loadSyncState>>,
+  repoLabels: RepoLabelInfo[] | undefined,
+  repoMergeQueueEnabled: boolean | null | undefined,
+): OperationEvaluation | undefined {
+  if (isRepoLabelOp(op)) {
+    const evaluation = evaluateRepoLabelOperation(op, repoLabels)
+    return evaluation.status === 'ready' ? undefined : evaluation
   }
-  catch (error) {
-    return { ops: [], warnings: [`execute.yml: ${(error as Error).message}`] }
+  const target = syncState.items[String(op.number)]
+  const references = new Map<number, ReturnType<typeof currentItemFromTracked>>()
+  for (const reference of snapshot?.references ?? []) {
+    const tracked = syncState.items[String(reference.number)]
+    if (tracked)
+      references.set(reference.number, currentItemFromTracked(tracked))
   }
-}
-
-async function readMdOps(path: string): Promise<{ ops: PendingOp[], warnings: string[] }> {
-  const parsed = await readExecuteMdFile(path)
-  return { ops: parsed.ops, warnings: parsed.warnings }
-}
-
-function buildEntry(op: PendingOp, source: QueueSource, index: number, filePath?: string, title?: string): QueueEntry {
-  return {
-    id: hash({ source, index, action: op.action, number: op.number }),
-    source,
-    index,
+  const evaluation = evaluateOperation({
     op,
+    snapshot,
+    target: target ? currentItemFromTracked(target) : undefined,
+    references,
+    extras: { repoMergeQueueEnabled },
+  })
+  return evaluation.status === 'ready' ? undefined : evaluation
+}
+
+function titleOf(op: PendingOp, syncState: Awaited<ReturnType<typeof loadSyncState>>): string | undefined {
+  return isRepoLabelOp(op) ? undefined : syncState.items[String(op.number)]?.data.item.title
+}
+
+function fallbackMirrorFilePath(op: PendingOp, syncState: Awaited<ReturnType<typeof loadSyncState>>): string | undefined {
+  return isRepoLabelOp(op) ? undefined : syncState.items[String(op.number)]?.filePath
+}
+
+function buildEntry(
+  item: { op: PendingOp, primary: LocatedOperation['location'], locations: LocatedOperation['location'][] },
+  index: number,
+  filePath?: string,
+  title?: string,
+  extras: {
+    status?: QueueEntry['status']
+    statusMessage?: string
+    drift?: OperationEvaluation
+    sourceConflict?: QueueEntry['sourceConflict']
+  } = {},
+): QueueEntry {
+  const { op, primary, locations } = item
+  const { status, statusMessage, drift, sourceConflict } = extras
+  return {
+    id: hash({ signature: operationSignature(op) }),
+    source: primary.source,
+    index: primary.index,
+    op,
+    locations,
     filePath,
     title,
+    ...(status ? { status } : {}),
+    ...(statusMessage ? { statusMessage } : {}),
+    ...(drift ? { drift } : {}),
+    ...(sourceConflict ? { sourceConflict } : {}),
   }
 }

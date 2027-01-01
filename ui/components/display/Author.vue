@@ -53,7 +53,7 @@ const href = computed(() => {
     :href="href"
     :target="href ? '_blank' : undefined"
     :rel="href ? 'noopener noreferrer' : undefined"
-    class="inline-flex items-center gap-1.5 align-middle of-hidden text-ellipsis rounded-full leading-none"
+    class="inline-flex min-w-0 items-center gap-1.5 align-middle rounded-full leading-none pr-1"
     :class="href ? 'hover:bg-active transition' : ''"
     data-testid="author-entry"
   >

@@ -105,10 +105,10 @@ export const diagnostics = defineDiagnostics({
       why: (p: { command: string }) => `${p.command} expects one or more issue references (#123 #456)`,
     },
     GHFS0160: {
-      why: (p: { issue: string, path: string }) => `per-item: missing markdown for ${p.issue} (${p.path})`,
+      why: (p: { issue: string, path: string }) => `mirror: missing markdown for ${p.issue} (${p.path})`,
     },
     GHFS0161: {
-      why: (p: { issue: string }) => `per-item: invalid or missing frontmatter for ${p.issue}`,
+      why: (p: { issue: string }) => `mirror: invalid or missing frontmatter for ${p.issue}`,
     },
 
     // Server / queue (0200–0249)
@@ -124,7 +124,7 @@ export const diagnostics = defineDiagnostics({
       why: (p: { id: string }) => `Queue entry not found: ${p.id}`,
     },
     GHFS0203: {
-      why: (p: { target: string }) => `Cannot remove a per-item edit from the queue. Edit ${p.target} directly to adjust it.`,
+      why: (p: { target: string }) => `Cannot remove a mirror edit from the queue. Edit ${p.target} directly to adjust it.`,
     },
     GHFS0204: {
       why: 'execute.md not found; cannot remove op.',

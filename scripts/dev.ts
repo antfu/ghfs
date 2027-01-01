@@ -78,23 +78,18 @@ const env = {
   VITE_GHFS_WS_PORT: String(ghfsPort),
 }
 
-const nuxtChild = spawn(
-  'pnpm',
-  ['exec', 'nuxi', 'dev', '--port', String(nuxtPort)],
-  { cwd: 'ui', stdio: 'inherit', env },
-)
-
 const ghfsArgs = ['src/cli.ts', mode, '--no-open', '--port', String(ghfsPort)]
 if (cwd)
   ghfsArgs.push('--cwd', cwd)
 const ghfsChild = spawn('tsx', ghfsArgs, { stdio: 'inherit', env })
 
 let shuttingDown = false
+let nuxtChild: ChildProcess | undefined
 function shutdown(exitCode = 0): void {
   if (shuttingDown)
     return
   shuttingDown = true
-  nuxtChild.kill('SIGTERM')
+  nuxtChild?.kill('SIGTERM')
   ghfsChild.kill('SIGTERM')
   setTimeout(() => process.exit(exitCode), 500).unref()
 }
@@ -110,5 +105,21 @@ function watchChild(name: string, child: ChildProcess): void {
   })
 }
 
-watchChild('nuxt', nuxtChild)
 watchChild('ghfs', ghfsChild)
+
+// Let the ghfs CLI finish its interactive startup prompts on a plain terminal
+// before Nuxt takes the terminal over with its TUI.
+for (;;) {
+  if (shuttingDown || ghfsChild.exitCode !== null || !(await isPortFree(ghfsPort)))
+    break
+  await new Promise(resolve => setTimeout(resolve, 100))
+}
+
+if (!shuttingDown && ghfsChild.exitCode === null) {
+  nuxtChild = spawn(
+    'pnpm',
+    ['exec', 'nuxi', 'dev', '--port', String(nuxtPort)],
+    { cwd: 'ui', stdio: 'inherit', env },
+  )
+  watchChild('nuxt', nuxtChild)
+}

@@ -192,12 +192,12 @@ onBeforeUnmount(() => {
             <DisplayActivitySparkline :points="sparklinePoints" />
           </div>
           <div class="relative z-1 flex flex-col leading-tight">
-            <span class="text-[11px] uppercase tracking-wide color-muted font-medium">Projects</span>
+            <span class="text-[0.6875rem] uppercase tracking-wide color-muted font-medium">Projects</span>
             <span class="text-2xl font-semibold tabular-nums">{{ projects.length }}</span>
           </div>
           <span class="relative z-1 h-8 border-l border-base mx-1" />
           <div class="relative z-1 flex flex-col leading-tight">
-            <span class="text-[11px] uppercase tracking-wide color-muted font-medium flex items-center gap-1">
+            <span class="text-[0.6875rem] uppercase tracking-wide color-muted font-medium flex items-center gap-1">
               <span class="i-octicon-issue-opened-16" />
               <span>Open issues</span>
             </span>
@@ -212,7 +212,7 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <div class="relative z-1 flex flex-col leading-tight">
-            <span class="text-[11px] uppercase tracking-wide color-muted font-medium flex items-center gap-1">
+            <span class="text-[0.6875rem] uppercase tracking-wide color-muted font-medium flex items-center gap-1">
               <span class="i-octicon-git-pull-request-16" />
               <span>Open pull requests</span>
             </span>
@@ -228,7 +228,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="relative z-1 flex-1" />
           <div class="relative z-1 flex flex-col leading-tight text-right">
-            <span class="text-[11px] uppercase tracking-wide color-muted font-medium">Last activity</span>
+            <span class="text-[0.6875rem] uppercase tracking-wide color-muted font-medium">Last activity</span>
             <DisplayDateBadge :time="lastActivitySummary" />
           </div>
         </section>

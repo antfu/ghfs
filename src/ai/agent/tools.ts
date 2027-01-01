@@ -1,6 +1,6 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { SyncItemState } from '../../types/sync-state'
-import { Type } from '@earendil-works/pi-ai'
+import { obj, str } from '@earendil-works/pi-schema'
 import { collectItemReferences } from '../../graph/model'
 import { sharedTokenCount, titleTokens } from '../../utils/tokens'
 
@@ -46,7 +46,7 @@ function textResult(ledger: ContextLedger, text: string) {
   return { content: [{ type: 'text' as const, text: content }], details: { chars: content.length } }
 }
 
-const NoParams = Type.Object({})
+const NoParams = obj({})
 
 export function createReadCommentsTool(source: AgentContextSource, ledger: ContextLedger): AgentTool<typeof NoParams> {
   return {
@@ -89,8 +89,8 @@ export function createReadLinkedItemsTool(source: AgentContextSource, ledger: Co
   }
 }
 
-const FindSimilarParams = Type.Object({
-  query: Type.String({ description: 'Keywords to look for in item titles.' }),
+const FindSimilarParams = obj({
+  query: str({ description: 'Keywords to look for in item titles.' }),
 })
 
 export function findSimilarItems(items: SyncItemState[], query: string, exclude: number): SyncItemState[] {
@@ -121,8 +121,8 @@ export function createFindSimilarTool(source: AgentContextSource, ledger: Contex
   }
 }
 
-const SubmitContextParams = Type.Object({
-  notes: Type.String({ description: 'Concise factual notes about the item that bear on which labels apply.' }),
+const SubmitContextParams = obj({
+  notes: str({ description: 'Concise factual notes about the item that bear on which labels apply.' }),
 })
 
 export function createSubmitContextTool(ledger: ContextLedger): AgentTool<typeof SubmitContextParams> {

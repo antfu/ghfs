@@ -163,6 +163,7 @@ describe('createGitHubProvider', () => {
         author: 'user-1',
         labels: ['bug', 'help wanted'],
         assignees: ['assignee-1'],
+        locked: false,
         milestone: 'v1',
         reactions: {
           totalCount: 1,
@@ -190,6 +191,7 @@ describe('createGitHubProvider', () => {
         author: 'user-2',
         labels: [],
         assignees: [],
+        locked: false,
         milestone: null,
         reactions: {
           totalCount: 0,
@@ -238,6 +240,7 @@ describe('createGitHubProvider', () => {
       mergeable: true,
       mergeableState: 'clean',
       reviewDecision: 'review_required',
+      reviewerStates: [],
     })
   })
 
@@ -514,6 +517,54 @@ describe('createGitHubProvider', () => {
     })
   })
 
+  it('creates, updates, and deletes repository labels', async () => {
+    const createLabel = vi.fn(async () => ({ data: {} }))
+    const updateLabel = vi.fn(async () => ({ data: {} }))
+    const deleteLabel = vi.fn(async () => ({ data: {} }))
+
+    mockedCreateGitHubClient.mockReturnValue({
+      rest: {
+        issues: {
+          createLabel,
+          updateLabel,
+          deleteLabel,
+        },
+      },
+    } as unknown as Octokit)
+
+    const provider = createGitHubProvider({
+      token: 'test-token',
+      owner: 'owner',
+      repo: 'repo',
+    })
+
+    await provider.actionCreateLabel({ name: 'bug', color: 'd73a4a', description: 'Broken behavior' })
+    expect(createLabel).toHaveBeenCalledWith({
+      owner: 'owner',
+      repo: 'repo',
+      name: 'bug',
+      color: 'd73a4a',
+      description: 'Broken behavior',
+    })
+
+    await provider.actionUpdateLabel({ name: 'bug', newName: 'defect', color: 'cf222e', description: null })
+    expect(updateLabel).toHaveBeenCalledWith({
+      owner: 'owner',
+      repo: 'repo',
+      name: 'bug',
+      new_name: 'defect',
+      color: 'cf222e',
+      description: '',
+    })
+
+    await provider.actionDeleteLabel('defect')
+    expect(deleteLabel).toHaveBeenCalledWith({
+      owner: 'owner',
+      repo: 'repo',
+      name: 'defect',
+    })
+  })
+
   it('handles remove-label 404 and resolves milestone by title', async () => {
     const listMilestones = vi.fn()
     const removeLabel = vi
@@ -724,6 +775,67 @@ describe('createGitHubProvider', () => {
     const meta = await provider.fetchPullMetadata(5)
     // CHANGES_REQUESTED takes precedence over APPROVED.
     expect(meta.reviewDecision).toBe('changes_requested')
+    expect(meta.reviewerStates).toEqual([])
+  })
+
+  it('maps the latest review state per reviewer from the review decision query', async () => {
+    const pullsGet = vi.fn(async () => ({
+      data: {
+        draft: false,
+        merged: false,
+        merged_at: null,
+        base: { ref: 'main' },
+        head: { ref: 'feature' },
+        requested_reviewers: [],
+        mergeable: true,
+        mergeable_state: 'clean',
+      },
+    }))
+    const graphql = vi.fn(async () => ({
+      repository: {
+        pullRequest: {
+          reviewDecision: 'APPROVED',
+          latestOpinionatedReviews: {
+            nodes: [{ state: 'APPROVED' }],
+          },
+          reviews: {
+            nodes: [
+              { state: 'CHANGES_REQUESTED', author: { login: 'alice' }, submittedAt: '2026-01-01T00:03:00Z' },
+              { state: 'APPROVED', author: { login: 'alice' }, submittedAt: '2026-01-01T00:01:00Z' },
+              { state: 'COMMENTED', author: { login: 'bob' }, submittedAt: '2026-01-01T00:02:00Z' },
+              { state: 'DISMISSED', author: { login: 'carol' }, submittedAt: '2026-01-01T00:04:00Z' },
+              { state: 'APPROVED', author: { login: 'zoe' }, submittedAt: '2026-01-01T00:05:00Z' },
+              { state: 'APPROVED', author: null, submittedAt: '2026-01-01T00:06:00Z' },
+              null,
+            ],
+          },
+        },
+      },
+    }))
+
+    mockedCreateGitHubClient.mockReturnValue({
+      rest: { pulls: { get: pullsGet } },
+      graphql,
+    } as unknown as Octokit)
+
+    const provider = createGitHubProvider({
+      token: 'test-token',
+      owner: 'owner',
+      repo: 'repo',
+    })
+
+    const meta = await provider.fetchPullMetadata(8)
+    expect(meta.reviewDecision).toBe('approved')
+    expect(meta.reviewerStates).toEqual([
+      { login: 'alice', state: 'changes_requested' },
+      { login: 'bob', state: 'commented' },
+      { login: 'carol', state: 'dismissed' },
+      { login: 'zoe', state: 'approved' },
+    ])
+    expect(graphql).toHaveBeenCalledTimes(1)
+    const [query] = graphql.mock.calls[0] as unknown as [string]
+    expect(query).toContain('reviews(last: 100)')
+    expect(query).toContain('author { login }')
   })
 
   it('falls back to approved when no GitHub reviewDecision and only approvals present', async () => {
@@ -744,7 +856,7 @@ describe('createGitHubProvider', () => {
         pullRequest: {
           reviewDecision: null,
           latestOpinionatedReviews: {
-            nodes: [{ state: 'APPROVED' }],
+            nodes: [{ state: 'APPROVED', author: { login: 'alice' }, submittedAt: '2026-01-01T00:01:00Z' }],
           },
         },
       },
@@ -763,6 +875,7 @@ describe('createGitHubProvider', () => {
 
     const meta = await provider.fetchPullMetadata(6)
     expect(meta.reviewDecision).toBe('approved')
+    expect(meta.reviewerStates).toEqual([{ login: 'alice', state: 'approved' }])
   })
 
   it('returns reviewDecision null when GraphQL fails and there are no requested reviewers', async () => {
@@ -795,6 +908,7 @@ describe('createGitHubProvider', () => {
 
     const meta = await provider.fetchPullMetadata(7)
     expect(meta.reviewDecision).toBeNull()
+    expect(meta).not.toHaveProperty('reviewerStates')
   })
 
   it('maps inline review comments via listReviewComments', async () => {

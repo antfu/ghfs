@@ -1,19 +1,23 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { chordRoles } from '../../../src/utils/chord-hint'
 import { evalWhen, getCompiledCommands, getKeybindingsFor } from '../../composables/useCommands'
 import type { Command } from '../../composables/useCommands'
+import { useChordPrefix } from '../../composables/useChordPrefix'
 import { useUiState } from '../../composables/useUiState'
 import { useWhenContext } from '../../composables/useWhenContext'
-import { bindingDisplay } from '../../utils/parseKey'
+import { bindingDisplay, chordToken, parseBinding } from '../../utils/parseKey'
 import UiModal from '../ui/Modal.vue'
 
 const ui = useUiState()
 const ctx = useWhenContext()
+const chordPrefix = useChordPrefix()
 
 interface HelpRow {
   command: Command
   active: boolean
   keys: string[]
+  roles: Array<'done' | 'next' | 'none'>
 }
 
 interface HelpGroup {
@@ -38,10 +42,16 @@ const grouped = computed<HelpGroup[]>(() => {
     const kbs = getKeybindingsFor(cmd.id)
     const first = kbs[0]
     const keys = first ? (first.label ?? bindingDisplay(first.key)) : []
+    const active = evalWhen(c.whenNode, ctxObj)
+    const tokens = first && !first.label ? parseBinding(first.key).map(chordToken) : keys
+    const roles = active && chordPrefix.value.length > 0
+      ? chordRoles(tokens, chordPrefix.value)
+      : tokens.map(() => 'none' as const)
     buckets.get(cat)!.push({
       command: cmd,
-      active: evalWhen(c.whenNode, ctxObj),
+      active,
       keys,
+      roles: keys.map((_, index) => roles[index] ?? 'none'),
     })
   }
   return order.map(title => ({ title, rows: buckets.get(title)! }))
@@ -74,8 +84,17 @@ const grouped = computed<HelpGroup[]>(() => {
             :class="{ 'op40': !row.active }"
           >
             <span class="flex-1 min-w-0">{{ row.command.title }}</span>
-            <span v-if="row.keys.length" class="inline-flex items-center gap-0.5 shrink-0">
-              <kbd v-for="(k, i) in row.keys" :key="i" class="kbd">{{ k }}</kbd>
+            <span
+              v-if="row.keys.length"
+              class="inline-flex items-center gap-0.5 shrink-0 transition-opacity"
+              :class="chordPrefix.length && row.active && row.roles.every(role => role === 'none') ? 'op30' : ''"
+            >
+              <kbd
+                v-for="(k, i) in row.keys"
+                :key="i"
+                class="kbd transition-colors"
+                :class="row.roles[i] === 'done' ? 'kbd-chord' : ''"
+              >{{ k }}</kbd>
             </span>
             <span v-else class="color-faint text-xs">—</span>
           </li>

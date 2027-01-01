@@ -1,6 +1,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from '#imports'
 import { useDark } from '@vueuse/core'
+import { isMac } from '../utils/parseKey'
 import { useAppState, useActiveProjectId } from './useAppState'
 import { useCardsMode } from './useCardsMode'
 import { useCommandPalette } from './useCommandPalette'
@@ -15,6 +16,7 @@ import { useHubUiState, setProjectExcluded, syncAllProjects, syncProject } from 
 import { useLabelSuggestions } from './useLabelSuggestions'
 import { useOnlineState } from './useOnlineState'
 import { useQueue } from './useQueue'
+import { useQueueExecution } from './useQueueExecution'
 import { useRecentFiltered } from './useRecentFiltered'
 import { useRpc } from './useRpc'
 import { useUiState } from './useUiState'
@@ -80,6 +82,7 @@ export function createAppCommands(): Command[] {
   const { offline } = useOnlineState()
   const { filteredItems } = useFilteredItems()
   const { upCount } = useQueue()
+  const queueExecution = useQueueExecution()
   const palette = useCommandPalette()
   const cards = useCardsMode()
   const labelSuggestions = useLabelSuggestions()
@@ -200,7 +203,7 @@ export function createAppCommands(): Command[] {
     if (state.value.executing.value) return
     if (upCount.value === 0) return
     if (offline.value) return
-    state.value.askExecute()
+    void queueExecution.requestExecute(activeId.value)
   }
   function toggleQueue() {
     const isHub = hub.capabilities.value?.mode === 'hub'
@@ -241,10 +244,6 @@ export function createAppCommands(): Command[] {
     }
     if (ui.labelEditorOpen.value) {
       ui.labelEditorOpen.value = false
-      return
-    }
-    if (state.value.executeConfirmOpen.value) {
-      state.value.executeConfirmOpen.value = false
       return
     }
     if (hubUi.executeAllConfirmOpen.value) {
@@ -434,6 +433,14 @@ export function createAppCommands(): Command[] {
       run: () => router.push(route.path.endsWith('/graph') ? graph.listRoute() : (graph.listRoute() === '/' ? '/graph' : `${graph.listRoute()}/graph`)),
     },
     {
+      id: 'graph.manage-labels',
+      title: 'Manage labels',
+      category: 'Action',
+      icon: 'i-octicon-tag-16',
+      when: 'onGraphPage',
+      run: () => graph.openLabelManager(),
+    },
+    {
       id: 'graph.find-duplicates',
       title: 'Find duplicates (AI)',
       category: 'Action',
@@ -529,6 +536,21 @@ export function createAppCommands(): Command[] {
       when: 'hasActiveItem && !onCardsPage',
       run: focusComment,
     },
+    {
+      id: 'comment.saved-replies',
+      title: 'Insert saved reply',
+      category: 'Item',
+      icon: 'i-ph-chat-circle-text-duotone',
+      when: 'hasCommentComposer',
+      keybindings: [
+        { key: 'mod+.', when: 'commentFocused' },
+        { key: isMac() ? 'ctrl+.' : 'meta+.', when: 'commentFocused' },
+      ],
+      run: () => {
+        focusComment()
+        document.querySelector<HTMLButtonElement>('[data-shortcut="saved-replies"][aria-expanded="false"]')?.click()
+      },
+    },
 
     // ─── Card pile ──────────────────────────────────────────────────────
     {
@@ -558,7 +580,7 @@ export function createAppCommands(): Command[] {
       category: 'Card pile',
       icon: 'i-octicon-comment-16',
       keybindings: ['c'],
-      when: 'onCardsPage && cardsHasCurrent && !cardsAdvancing && !cardsCommentDialogOpen && !labelEditorOpen',
+      when: 'onCardsPage && cardsCanComment && !cardsAdvancing && !cardsCommentDialogOpen && !labelEditorOpen',
       help: 'onCardsPage',
       run: () => cards.doOpenComment(),
     },

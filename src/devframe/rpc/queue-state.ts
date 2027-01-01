@@ -1,5 +1,5 @@
 import { defineRpcFunction } from 'devframe'
-import { buildQueueState } from '../../server/queue-builder'
+import { loadObservedQueueState } from '../../server/queue-reader'
 import { requireProject } from './helpers'
 import { getProjectRegistry } from './utils'
 
@@ -11,7 +11,7 @@ export const queueState = defineRpcFunction({
     return {
       handler: async (projectId: string) => {
         const p = requireProject(registry, projectId)
-        return buildQueueState({
+        return loadObservedQueueState({
           storageDirAbsolute: p.storageDirAbsolute,
           executeFilePath: p.executeFilePath,
         })

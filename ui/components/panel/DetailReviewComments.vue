@@ -96,9 +96,9 @@ function reactionEntries(c: ProviderReviewComment): Array<{ emoji: string, count
             @click="toggleHunk(comment.id)"
           >
             <pre
-              class="font-mono text-[11px] leading-snug whitespace-pre overflow-x-auto px-2 py-1.5 m-0"
+              class="font-mono text-[0.6875rem] leading-snug whitespace-pre overflow-x-auto px-2 py-1.5 m-0"
             ><code>{{ collapsedHunks.has(comment.id) ? '' : hunkPreview(comment.diffHunk) }}</code></pre>
-            <div v-if="collapsedHunks.has(comment.id)" class="px-2 py-0.5 text-[11px] color-muted">
+            <div v-if="collapsedHunks.has(comment.id)" class="px-2 py-0.5 text-[0.6875rem] color-muted">
               Show diff context
             </div>
           </button>

@@ -1,4 +1,4 @@
-import type { GhfsResolvedConfig, IssueKind, IssueState, SyncState } from '../types'
+import type { GhfsResolvedConfig, IssueKind, IssueState, SyncItemState, SyncState } from '../types'
 import type { ProviderItem, RepositoryProvider } from '../types/provider'
 import type { SyncProgressSnapshot } from './contracts'
 
@@ -98,6 +98,8 @@ export interface PreparedIssueCandidate {
   action: IssueSyncAction
   paths: IssuePaths
   patchPlan: PatchPlan
+  mergedMarkdown?: string
+  mirrorBaseline?: SyncItemState['mirrorBaseline']
 }
 
 export interface SyncCounters extends SyncProgressSnapshot {}

@@ -2,15 +2,16 @@
 import { computed } from 'vue'
 import { ACTIONS_COLOR_HEX } from '#ghfs/action-colors'
 import type { ActionName } from '#ghfs/action-colors'
+import type { PendingOpAiOrigin } from '#ghfs/execute-types'
 import type { QueueEntry } from '#ghfs/server-types'
 import { EXECUTE_FILE_NAME, EXECUTE_MD_FILE_NAME } from '../../../src/constants'
 import { useActiveProjectId, useAppState } from '../../composables/useAppState'
 import { useRpc } from '../../composables/useRpc'
 import { actionMeta } from '../../utils/actionMeta'
-import DisplayDateBadge from '../display/DateBadge.vue'
 import UiBadge from '../ui/Badge.vue'
 import UiIconButton from '../ui/IconButton.vue'
 import OpBody from './op/Body.vue'
+import OpLabelAdmin from './op/LabelAdmin.vue'
 import OpLabels from './op/Labels.vue'
 import OpMerge from './op/Merge.vue'
 import OpReaction from './op/Reaction.vue'
@@ -23,10 +24,10 @@ interface Props {
 }
 
 const props = defineProps<Props>()
-const emit = defineEmits<{ remove: [entry: QueueEntry] }>()
+const emit = defineEmits<{ remove: [entry: QueueEntry], kept: [] }>()
 
 const activeId = useActiveProjectId()
-const state = useAppState()
+const state = useAppState(props.projectId)
 const rpc = useRpc()
 
 const op = computed(() => props.entry.op)
@@ -36,21 +37,28 @@ const accent = computed(() => (ACTIONS_COLOR_HEX as Record<string, string>)[op.v
 const SOURCE_ICON: Record<QueueEntry['source'], string> = {
   'execute.yml': 'i-octicon-file-code-16',
   'execute.md': 'i-octicon-markdown-16',
-  'per-item': 'i-octicon-file-16',
+  'mirror': 'i-octicon-file-16',
 }
 
-const sourcePath = computed<string>(() => {
-  switch (props.entry.source) {
+const locationsValue = computed(() => {
+  if (props.entry.locations?.length)
+    return props.entry.locations
+  return [{ source: props.entry.source, index: props.entry.index, filePath: props.entry.filePath }]
+})
+
+function locationPath(location: { source: QueueEntry['source'], filePath?: string }): string {
+  switch (location.source) {
     case 'execute.yml': return EXECUTE_FILE_NAME
     case 'execute.md': return EXECUTE_MD_FILE_NAME
-    case 'per-item': return props.entry.filePath ?? ''
+    case 'mirror': return location.filePath ?? ''
   }
-})
+}
 
 // Untyped accessor: narrowing a discriminated union through a computed
 // is awkward in template land, so we expose fields the section needs.
 const opAny = computed(() => op.value as unknown as Record<string, unknown>)
 
+const numberValue = computed(() => opAny.value.number as number | undefined)
 const titleValue = computed(() => opAny.value.title as string | undefined)
 const bodyValue = computed(() => opAny.value.body as string | undefined)
 const labelsValue = computed(() => (opAny.value.labels as string[] | undefined) ?? [])
@@ -58,19 +66,59 @@ const assigneesValue = computed(() => (opAny.value.assignees as string[] | undef
 const reviewersValue = computed(() => (opAny.value.reviewers as string[] | undefined) ?? [])
 const milestoneValue = computed(() => opAny.value.milestone as string | number | undefined)
 const lockReasonValue = computed(() => opAny.value.reason as string | undefined)
+const labelNameValue = computed(() => opAny.value.name as string | undefined)
+const labelNewNameValue = computed(() => opAny.value.newName as string | undefined)
+const labelColorValue = computed(() => opAny.value.color as string | undefined)
+const labelDescriptionValue = computed(() => opAny.value.description as string | null | undefined)
+const originValue = computed(() => opAny.value.origin as PendingOpAiOrigin | undefined)
+
+const DRIFT_META: Record<string, { label: string, icon: string, color: string }> = {
+  'needs-confirmation': { label: 'Remote changed', icon: 'i-ph-warning-duotone', color: 'yellow' },
+  'hard-failure': { label: 'Will fail', icon: 'i-ph-x-circle-duotone', color: 'red' },
+  'untracked': { label: 'Untracked', icon: 'i-ph-question-duotone', color: 'yellow' },
+  'satisfied': { label: 'Satisfied', icon: 'i-ph-check-circle-duotone', color: 'green' },
+}
+
+const driftMeta = computed(() => props.entry.drift ? DRIFT_META[props.entry.drift.status] : undefined)
+const canKeepSnapshot = computed(() => props.entry.drift?.status === 'needs-confirmation')
+
+async function acknowledgeDrift() {
+  const id = props.projectId ?? activeId.value ?? '__default__'
+  state.setError(null)
+  try {
+    const queue = await rpc.$call('ghfs:keep-queue-op', id, props.entry.id)
+    state.patchQueue(queue)
+    emit('kept')
+  }
+  catch (error) {
+    state.setError(`${(error as Error).message}`)
+  }
+}
+
+const STATUS_META: Record<string, { label: string, color: string, icon: string }> = {
+  'needs-confirmation': { label: 'Needs confirmation', color: 'yellow', icon: 'i-ph-warning-duotone' },
+  'needs-review': { label: 'Needs review', color: 'purple', icon: 'i-ph-magnifying-glass-duotone' },
+  'failed': { label: 'Failed', color: 'red', icon: 'i-ph-x-circle-duotone' },
+  'conflict': { label: 'Conflict', color: 'red', icon: 'i-ph-warning-octagon-duotone' },
+  'remote-applied-local-pending': { label: 'Local writeback pending', color: 'blue', icon: 'i-ph-cloud-check-duotone' },
+  'applying': { label: 'Applying', color: 'blue', icon: 'i-octicon-sync-16' },
+}
+
+const statusMeta = computed(() => props.entry.status ? STATUS_META[props.entry.status] : undefined)
 
 const isSimple = computed<boolean>(() => {
   const SIMPLE: ActionName[] = ['close', 'reopen', 'unlock', 'mark-ready-for-review', 'convert-to-draft', 'enqueue-merge', 'clear-milestone']
   return (SIMPLE as readonly string[]).includes(op.value.action)
 })
 
-async function openSource() {
-  if (!sourcePath.value)
+async function openSource(location: { source: QueueEntry['source'], filePath?: string }) {
+  const path = locationPath(location)
+  if (!path)
     return
   const id = props.projectId ?? activeId.value ?? '__default__'
   state.setError(null)
   try {
-    await rpc.$call('ghfs:open-in-editor', id, sourcePath.value)
+    await rpc.$call('ghfs:open-in-editor', id, path)
   }
   catch (error) {
     state.setError(`${(error as Error).message}`)
@@ -96,37 +144,38 @@ async function openSource() {
       </span>
       <div class="flex items-center gap-1.5 min-w-0 flex-1">
         <span
-          v-if="showNumber"
+          v-if="showNumber && numberValue != null"
           class="font-mono text-xs color-muted tabular-nums shrink-0"
-        >#{{ op.number }}</span>
+        >#{{ numberValue }}</span>
         <span
           v-if="entry.title"
           class="text-xs color-base truncate"
         >{{ entry.title }}</span>
       </div>
       <UiBadge
-        v-if="op.origin"
+        v-if="statusMeta"
+        size="xs"
+        :color="statusMeta.color"
+        :icon="statusMeta.icon"
+        :title="entry.statusMessage"
+        data-testid="queue-op-status"
+      >{{ statusMeta.label }}</UiBadge>
+      <UiBadge
+        v-if="originValue"
         size="xs"
         icon="i-ph-sparkle-duotone"
-        :title="`Suggested by ${op.origin.model}`"
+        :title="`Suggested by ${originValue.model}`"
         data-testid="queue-op-ai-origin"
       >AI</UiBadge>
-      <span
-        v-if="op.ifUnchangedSince"
-        class="inline-flex items-center gap-1 text-xs color-muted shrink-0"
-        :title="`Only execute if the item is unchanged since ${op.ifUnchangedSince}`"
-      >
-        <span class="i-octicon-clock-16" />
-        <DisplayDateBadge :time="op.ifUnchangedSince" />
-      </span>
       <UiIconButton
-        v-if="sourcePath"
-        :icon="SOURCE_ICON[entry.source]"
+        v-for="location in locationsValue"
+        :key="`${location.source}:${location.index}:${location.filePath ?? ''}`"
+        :icon="SOURCE_ICON[location.source]"
         size="sm"
-        :tooltip="`Open ${sourcePath} in editor`"
+        :tooltip="`Open ${locationPath(location)} in editor`"
         class="hover-fade"
         data-testid="queue-entry-source-link"
-        @click.stop="openSource"
+        @click.stop="openSource(location)"
       />
       <UiIconButton
         icon="i-ph-trash-duotone"
@@ -137,6 +186,34 @@ async function openSource() {
         @click.stop="emit('remove', entry)"
       />
     </header>
+
+    <div
+      v-if="entry.drift && driftMeta"
+      class="flex items-start gap-1.5 mx-3 mb-2 rounded px-2 py-1.5 text-xs"
+      :class="entry.drift.status === 'hard-failure' ? 'bg-red-500/10' : entry.drift.status === 'satisfied' ? 'bg-green-500/10' : 'bg-yellow-500/10'"
+      data-testid="queue-entry-drift"
+      :data-drift-status="entry.drift.status"
+    >
+      <span :class="[driftMeta.icon, 'mt-0.5 flex-none', entry.drift.status === 'hard-failure' ? 'color-red-600' : entry.drift.status === 'satisfied' ? 'color-green-600' : 'color-yellow-600']" />
+      <div class="flex-1 min-w-0">
+        <div class="font-medium">{{ driftMeta.label }}</div>
+        <div class="color-muted break-words">{{ entry.drift.message }}</div>
+      </div>
+      <button
+        v-if="canKeepSnapshot"
+        type="button"
+        class="btn-action-sm shrink-0"
+        data-testid="queue-entry-keep"
+        @click.stop="acknowledgeDrift"
+      >
+        Keep
+      </button>
+    </div>
+
+    <p v-if="entry.statusMessage" class="flex items-start gap-1.5 px-3 pb-2 text-xs color-muted" data-testid="queue-op-status-message">
+      <span class="i-ph-info-duotone mt-0.5 flex-none" />
+      <span>{{ entry.statusMessage }}</span>
+    </p>
 
     <div v-if="!isSimple" class="px-3 pb-3">
       <!-- set-title -->
@@ -160,7 +237,18 @@ async function openSource() {
         v-else-if="op.action === 'add-labels' || op.action === 'remove-labels' || op.action === 'set-labels'"
         :labels="labelsValue"
         :project-id="projectId"
-        :origin="op.origin"
+        :origin="originValue"
+      />
+
+      <!-- repository label admin -->
+      <OpLabelAdmin
+        v-else-if="op.action === 'create-label' || op.action === 'update-label' || op.action === 'delete-label'"
+        :action="op.action"
+        :name="labelNameValue"
+        :new-name="labelNewNameValue"
+        :color="labelColorValue"
+        :description="labelDescriptionValue"
+        :project-id="projectId"
       />
 
       <!-- assignees / reviewers -->

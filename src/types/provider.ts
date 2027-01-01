@@ -32,6 +32,7 @@ export interface ProviderItem {
   assignees: string[]
   milestone: string | null
   reactions?: ProviderReactions
+  locked?: boolean
 }
 
 export interface ProviderComment {
@@ -45,6 +46,11 @@ export interface ProviderComment {
 }
 
 export type ProviderReviewDecision = 'approved' | 'changes_requested' | 'review_required'
+
+export interface ProviderReviewerState {
+  login: string
+  state: ProviderReviewState
+}
 
 export interface ProviderPullMetadata {
   isDraft: boolean
@@ -70,6 +76,11 @@ export interface ProviderPullMetadata {
    * signal (no reviews submitted and no reviewers requested).
    */
   reviewDecision?: ProviderReviewDecision | null
+  /**
+   * Latest review state per reviewer, from GitHub's `latestReviews`
+   * connection. Empty when there are no reviews or the lookup failed.
+   */
+  reviewerStates?: ProviderReviewerState[]
 }
 
 export interface ProviderReviewComment {
@@ -219,6 +230,20 @@ export interface ProviderLabel {
   default: boolean
 }
 
+export interface ProviderLabelCreateInput {
+  name: string
+  color: string
+  description?: string
+}
+
+export interface ProviderLabelUpdateInput {
+  name: string
+  newName?: string
+  color?: string
+  /** `null` clears the description. */
+  description?: string | null
+}
+
 export interface ProviderAuthenticatedUser {
   login: string
   name: string | null
@@ -242,6 +267,16 @@ export interface ProviderItemSnapshot {
   number: number
   kind: IssueKind
   updatedAt: string | null
+  title?: string
+  body?: string
+  state?: IssueState
+  labels?: string[]
+  assignees?: string[]
+  milestone?: string | null
+  isDraft?: boolean
+  merged?: boolean
+  locked?: boolean
+  requestedReviewers?: string[]
 }
 
 export interface ProviderUpdateCounts {
@@ -293,6 +328,9 @@ export interface RepositoryProvider {
   actionAddLabels: (number: number, labels: string[]) => Promise<void>
   actionRemoveLabels: (number: number, labels: string[]) => Promise<void>
   actionSetLabels: (number: number, labels: string[]) => Promise<void>
+  actionCreateLabel: (input: ProviderLabelCreateInput) => Promise<void>
+  actionUpdateLabel: (input: ProviderLabelUpdateInput) => Promise<void>
+  actionDeleteLabel: (name: string) => Promise<void>
   actionAddAssignees: (number: number, assignees: string[]) => Promise<void>
   actionRemoveAssignees: (number: number, assignees: string[]) => Promise<void>
   actionSetAssignees: (number: number, assignees: string[]) => Promise<void>
@@ -307,6 +345,7 @@ export interface RepositoryProvider {
   actionApprove: (number: number, body?: string) => Promise<void>
   actionRequestChanges: (number: number, body: string) => Promise<void>
   actionReviewComment: (number: number, body: string) => Promise<void>
+  actionReplyReviewComment: (number: number, commentId: number, body: string) => Promise<void>
   actionMerge: (number: number, options: MergeOptions) => Promise<void>
   actionEnqueueMerge: (number: number) => Promise<void>
   actionAddReaction: (number: number, reaction: ReactionContent, target: ReactionTarget) => Promise<void>

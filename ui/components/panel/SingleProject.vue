@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useActiveProjectId, useAppState } from '../../composables/useAppState'
 import { useFilteredItems } from '../../composables/useFilteredItems'
 import { useHubState } from '../../composables/useHubState'
@@ -24,7 +24,7 @@ activeId.value = props.projectId
 const state = useAppState(props.projectId)
 useSelectedItemSync(() => props.projectId, () => props.initialNumber ?? null)
 
-const { filteredItems, counts } = useFilteredItems()
+const { allItems, filteredItems, counts } = useFilteredItems()
 const payload = useProjectPayload()
 const hub = useHubState()
 
@@ -48,16 +48,66 @@ const selectedKey = computed(() => {
   return filteredItems.value.find(it => it.number === number)?.key ?? null
 })
 
+// Number that was selected while the current tab did not list it, e.g. a pull
+// request restored from `/:number` on top of the default issue tab. Kept until
+// the list catches up, so the tab can follow instead of closing the details.
+const pendingNumber = ref<number | null>(null)
+const lastSelectedItem = ref<ListItem | null>(null)
+const closedNotice = ref<{ number: number, kind: ListItem['kind'] } | null>(null)
+
 watch(() => props.projectId, (id) => {
   activeId.value = id
+  closedNotice.value = null
+  lastSelectedItem.value = null
   payload.loadInitial(id)
 }, { immediate: true })
 
-watch(filteredItems, (entries) => {
-  if (state.selectedNumber.value == null)
+function resolveSelection(number: number, entries: ListItem[]) {
+  if (entries.some(e => e.number === number)) {
+    pendingNumber.value = null
+    const current = allItems.value.find(it => it.number === number)
+    if (current)
+      lastSelectedItem.value = current
+    closedNotice.value = null
     return
-  if (!entries.some(e => e.number === state.selectedNumber.value))
-    state.selectItem(null)
+  }
+  if (!hasPayload.value)
+    return
+  const item = allItems.value.find(it => it.number === number)
+  if (item)
+    lastSelectedItem.value = item
+  const pending = pendingNumber.value === number
+  pendingNumber.value = null
+  if (pending && item?.state === 'open' && state.filters.kind !== item.kind) {
+    state.filters.kind = item.kind
+    return
+  }
+  if (!item && lastSelectedItem.value?.number === number) {
+    closedNotice.value = { number, kind: lastSelectedItem.value.kind }
+    lastSelectedItem.value = null
+  }
+  state.selectItem(null)
+}
+
+watch(
+  () => state.selectedNumber.value,
+  (number) => {
+    if (number == null) {
+      pendingNumber.value = null
+      return
+    }
+    pendingNumber.value = filteredItems.value.some(it => it.number === number)
+      ? null
+      : number
+    resolveSelection(number, filteredItems.value)
+  },
+  { immediate: true },
+)
+
+watch(filteredItems, (entries) => {
+  const number = state.selectedNumber.value
+  if (number != null)
+    resolveSelection(number, entries)
 }, { flush: 'post' })
 
 function onSelect(item: ListItem) {
@@ -82,6 +132,7 @@ function onSelect(item: ListItem) {
       :kind="state.filters.kind"
       :counts="counts"
       :searching="searching"
+      :closed-notice="closedNotice"
       search-placeholder="Search title, body, author, labels…"
       @select="onSelect"
       @update:search="(v: string) => state.filters.search = v"

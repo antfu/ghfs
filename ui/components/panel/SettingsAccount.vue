@@ -99,7 +99,7 @@ function resetToAuthenticated() {
           <div v-if="currentUser?.name" class="text-xs color-muted truncate" data-testid="settings-account-name">
             {{ currentUser.name }}
           </div>
-          <div v-if="isOverridden" class="text-[11px] color-yellow-700 dark:color-yellow-300 flex items-center gap-1 mt-0.5">
+          <div v-if="isOverridden" class="text-[0.6875rem] color-yellow-700 dark:color-yellow-300 flex items-center gap-1 mt-0.5">
             <span class="i-ph-user-switch-duotone" />
             <span>Overridden</span>
           </div>

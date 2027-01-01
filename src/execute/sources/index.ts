@@ -1,50 +1,29 @@
 import type { ExecuteLoadResult } from './types'
-import { writeFile } from 'node:fs/promises'
-import { dirname, join } from 'pathe'
-import { EXECUTE_MD_FILE_NAME } from '../../constants'
+import { dirname } from 'pathe'
+import { loadQueueSourcesView } from '../../core/queue-sources'
 import { diagnostics } from '../../logger'
-import { pathExists } from '../../utils/fs'
-import { readAndValidateExecuteFileWithSource, validateExecuteRules, writeExecuteFile } from '../validate'
-import { readExecuteMdFile, stringifyExecuteMd } from './execute-md'
-import { loadPerItemSource } from './per-item'
+import { validateExecuteRules } from '../validate'
 
 export async function loadExecuteSources(executeFilePath: string): Promise<ExecuteLoadResult> {
   const storageDir = dirname(executeFilePath)
-  const executeMdPath = join(storageDir, EXECUTE_MD_FILE_NAME)
-
-  const yml = await readAndValidateExecuteFileWithSource(executeFilePath)
-  const ymlOps = yml.ops
-  const executeMd = await readExecuteMdFile(executeMdPath)
-  const perItem = await loadPerItemSource(storageDir)
-
-  const mergedOps = [...ymlOps, ...executeMd.ops, ...perItem.ops]
+  const view = await loadQueueSourcesView({
+    storageDirAbsolute: storageDir,
+    executeFilePath,
+    ymlErrors: 'throw',
+  })
+  const mergedOps = view.merged.map(item => item.op)
   const customErrors = validateExecuteRules(mergedOps)
   if (customErrors.length)
     throw diagnostics.GHFS0108({ detail: customErrors.join('; ') })
+  const conflicts = new Map([...view.conflicts.byEntry.entries()].map(([index, match]) => [index, match.message]))
 
   return {
     ops: mergedOps,
-    warnings: [...executeMd.warnings, ...perItem.warnings],
-    async writeRemaining(remainingIndexes) {
-      const ymlRemaining = ymlOps
-        .map((op, index) => ({ op, index }))
-        .filter(item => remainingIndexes.has(item.index))
-        .map(({ op, index }) => ({
-          ...op,
-          action: yml.sourceActions[index] ?? op.action,
-        }))
-      await writeExecuteFile(executeFilePath, ymlRemaining)
-
-      if (!await pathExists(executeMdPath))
-        return
-
-      const mdOffset = ymlOps.length
-      const mdRemaining = new Set<number>()
-      for (const index of remainingIndexes) {
-        if (index >= mdOffset)
-          mdRemaining.add(index - mdOffset)
-      }
-      await writeFile(executeMdPath, stringifyExecuteMd(executeMd, mdRemaining), 'utf-8')
-    },
+    warnings: view.warnings,
+    conflicts,
+    conflictByEntry: view.conflicts.byEntry,
+    conflictGroups: view.conflicts.groups,
+    originSources: view.originSources,
+    writeRemaining: view.writeRemaining,
   }
 }

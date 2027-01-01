@@ -18,6 +18,17 @@ const { ensureLoaded } = useProjectPayload()
 const cards = useCardsMode()
 const cardState = computed(() => useAppState(props.card.projectId))
 const payloadReady = computed(() => Boolean(cardState.value.payload.value))
+const item = computed(() => {
+  const payload = cardState.value.payload.value
+  if (!payload)
+    return null
+  return payload.syncState.items[String(props.card.number)]?.data.item ?? null
+})
+const closedNotice = computed(() => {
+  if (!payloadReady.value || item.value)
+    return null
+  return { number: props.card.number, kind: props.card.kind }
+})
 
 /** Show the repo line when the pile spans multiple projects (no single source repo). */
 const showRepo = computed(() => !cards.source.value.project)
@@ -47,6 +58,7 @@ watch(() => props.card.projectId, (next) => {
           :project-id="card.projectId"
           :number="card.number"
           :show-repo="showRepo"
+          :closed-notice="closedNotice"
           compact
         />
       </div>

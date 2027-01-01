@@ -1,9 +1,18 @@
+import type { MirrorExtractionCandidate } from '../core/mirror-extractions'
+import type { OperationEvaluation } from '../core/operation-evaluate'
+import type { OperationLocation } from '../core/operations'
+import type { QueuePlan } from '../core/queue-plan'
+import type { SourceConflictChoice, SourceConflictGroup, SourceConflictMatch } from '../core/source-conflicts'
+import type { ExecutionJournalStatus } from '../execute/journal'
 import type { PendingOp } from '../execute/types'
 import type { SyncProgressSnapshot, SyncStage, SyncSummary } from '../sync/contracts'
 import type { ExecutionResult } from '../types/execution'
 import type { SyncState } from '../types/sync-state'
 import type { UiState } from './ui-state'
 
+export type { MirrorExtractionCandidate } from '../core/mirror-extractions'
+export type { QueuePlan, QueuePlanItem } from '../core/queue-plan'
+export type { SourceConflictChoice, SourceConflictGroup } from '../core/source-conflicts'
 export type { SeenEntry, UiState, UserOverride } from './ui-state'
 
 export interface CurrentUser {
@@ -12,23 +21,35 @@ export interface CurrentUser {
   avatarUrl: string
 }
 
-export type QueueSource = 'execute.yml' | 'execute.md' | 'per-item'
+export type QueueSource = 'execute.yml' | 'execute.md' | 'mirror'
 
 export interface QueueEntry {
-  /** Stable id derived from source+index+action+number; survives refreshes. */
+  /** Stable id derived from the operation signature. */
   id: string
   source: QueueSource
-  /** Index within its source list (ymlOps concat execute.md ops concat per-item ops). */
+  /** Index within its primary source list. */
   index: number
   op: PendingOp
-  /** Relative file path under the storage directory, for per-item entries. */
+  /** Every source location merged into this operation. */
+  locations: OperationLocation[]
+  /** Relative file path under the storage directory, for mirror entries. */
   filePath?: string
+  /** Persisted journal status for this operation, when action is still needed. */
+  status?: ExecutionJournalStatus
+  statusMessage?: string
+  /** Derived drift against the current sync state (sync-time warning, satisfied notice, untracked). */
+  drift?: OperationEvaluation
+  /** Set when this operation participates in a cross-source conflict group. */
+  sourceConflict?: SourceConflictMatch
   /** Title of the target issue/PR, looked up from syncState. Absent if the item isn't synced. */
   title?: string
 }
 
 export interface QueueState {
   entries: QueueEntry[]
+  extractions?: MirrorExtractionCandidate[]
+  /** Cross-source conflict groups (same target+field with incompatible claims). */
+  sourceConflicts?: SourceConflictGroup[]
   warnings: string[]
   /** Total queued ops; drives the ↑ counter. */
   upCount: number
@@ -105,7 +126,8 @@ export interface SyncTriggerOptions {
 
 export interface ExecuteTriggerOptions {
   entryIds?: string[]
-  continueOnError?: boolean
+  /** Per-queue-entry conflict decisions keyed by QueueEntry.id (from the execute confirm panel). */
+  conflictDecisions?: Record<string, 'discard' | 'keep' | 'continue' | 'skip'>
 }
 
 export interface SyncProgressPayload {
@@ -126,13 +148,18 @@ export interface ServerFunctions {
   getInitialPayload: () => Promise<InitialPayload>
   getSyncState: () => Promise<SyncState>
   getQueue: () => Promise<QueueState>
+  planQueue: (options?: { entryIds?: string[], online?: boolean }) => Promise<QueuePlan>
   getRepoMeta: () => Promise<RepoMeta>
   triggerSync: (options: SyncTriggerOptions) => Promise<SyncSummary>
   executeQueue: (options: ExecuteTriggerOptions) => Promise<ExecutionResult>
   addQueueOp: (op: PendingOp) => Promise<QueueState>
   updateQueueOp: (id: string, op: PendingOp) => Promise<QueueState>
   removeQueueOp: (id: string) => Promise<QueueState>
+  keepQueueOp: (id: string) => Promise<QueueState>
+  resolveSourceConflict: (groupId: string, choice: SourceConflictChoice) => Promise<QueueState>
   clearQueue: () => Promise<QueueState>
+  confirmMirrorExtraction: (candidate: MirrorExtractionCandidate) => Promise<QueueState>
+  discardMirrorExtraction: (candidate: MirrorExtractionCandidate) => Promise<QueueState>
   checkRemote: () => Promise<RemoteStatus>
   openInEditor: (filePath: string) => Promise<void>
   saveUiState: (state: UiState) => Promise<void>

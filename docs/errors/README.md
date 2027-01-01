@@ -57,7 +57,7 @@ Every diagnostic `ghfs` emits has a stable code and a `see:` link that points to
 | [GHFS0200](./ghfs0200.md) | error | A sync is already in progress |
 | [GHFS0201](./ghfs0201.md) | error | An execute is already in progress |
 | [GHFS0202](./ghfs0202.md) | error | Queue entry not found |
-| [GHFS0203](./ghfs0203.md) | error | Cannot remove a per-item edit from the queue |
+| [GHFS0203](./ghfs0203.md) | error | Cannot remove a mirror edit from the queue |
 | [GHFS0204](./ghfs0204.md) | error | `execute.md` not found |
 | [GHFS0205](./ghfs0205.md) | error | Cannot edit this op source from the queue panel |
 | [GHFS0206](./ghfs0206.md) | error | Queue operation failed |

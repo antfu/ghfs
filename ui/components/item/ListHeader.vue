@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ProjectSummary } from '#ghfs/rpc-types'
 import { computed } from 'vue'
+import UiKbd from '../ui/Kbd.vue'
 import UiSearchField from '../ui/SearchField.vue'
 import UiWithCommand from '../ui/WithCommand.vue'
 
@@ -50,7 +51,7 @@ const showTitle = computed(() => props.variant === 'todo')
 
     <div
       v-if="showTabs || showTitle || $slots.actions"
-      class="px-3 flex items-center gap-2"
+      class="list-header-tabs-row px-3 flex items-center gap-2"
     >
       <template v-if="showTitle">
         <h1 class="text-sm font-medium flex items-center gap-2 min-w-0">
@@ -61,51 +62,83 @@ const showTitle = computed(() => props.variant === 'todo')
       </template>
 
       <nav v-if="showTabs" class="flex items-center gap-1 flex-none py2" aria-label="Kind">
-        <UiWithCommand v-slot="{ execute, disabled }" command="tab.issues">
+        <UiWithCommand v-slot="{ execute, disabled }" command="tab.issues" :show-kbd="false">
           <button
             type="button"
-            class="px-2.5 py-1 text-xs flex items-center gap-1.5 rounded transition outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
+            class="tab-pill h-6 px-2.5 py-1 text-xs flex items-center gap-1.5 rounded transition outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
             :class="[
               !searching && kind === 'issue'
                 ? 'color-active font-medium bg-active'
                 : 'color-muted hover:color-base',
               searching ? 'op50 cursor-default' : '',
             ]"
+            :aria-label="`Issues, ${counts?.issues ?? 0}`"
+            v-tooltip="'Issues'"
             :disabled="searching || disabled"
             data-testid="list-header-tab-issues"
             @click="execute"
           >
             <span class="i-octicon-issue-opened-16" />
-            <span>Issues</span>
-            <span class="font-mono tabular-nums">{{ counts?.issues ?? 0 }}</span>
+            <span class="tab-label">Issues</span>
+            <span class="tab-count font-mono tabular-nums">{{ counts?.issues ?? 0 }}</span>
+            <span class="tab-kbd inline-flex items-center"><UiKbd command="tab.issues" aria-hidden="true" /></span>
           </button>
         </UiWithCommand>
-        <UiWithCommand v-slot="{ execute, disabled }" command="tab.pulls">
+        <UiWithCommand v-slot="{ execute, disabled }" command="tab.pulls" :show-kbd="false">
           <button
             type="button"
-            class="px-2.5 py-1 text-xs flex items-center gap-1.5 rounded transition outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
+            class="tab-pill h-6 px-2.5 py-1 text-xs flex items-center gap-1.5 rounded transition outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
             :class="[
               !searching && kind === 'pull'
                 ? 'color-active font-medium bg-active'
                 : 'color-muted hover:color-base',
               searching ? 'op50 cursor-default' : '',
             ]"
+            :aria-label="`Pulls, ${counts?.pulls ?? 0}`"
+            v-tooltip="'Pulls'"
             :disabled="searching || disabled"
             data-testid="list-header-tab-pulls"
             @click="execute"
           >
             <span class="i-octicon-git-pull-request-16" />
-            <span>Pulls</span>
-            <span class="font-mono tabular-nums">{{ counts?.pulls ?? 0 }}</span>
+            <span class="tab-label">Pulls</span>
+            <span class="tab-count font-mono tabular-nums">{{ counts?.pulls ?? 0 }}</span>
+            <span class="tab-kbd inline-flex items-center"><UiKbd command="tab.pulls" aria-hidden="true" /></span>
           </button>
         </UiWithCommand>
       </nav>
 
       <div class="flex-auto" />
 
-      <div class="flex items-center gap-1 flex-none empty:hidden">
+      <div class="list-header-actions flex items-center gap-1 flex-none empty:hidden">
         <slot name="actions" />
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+@container item-list (min-width: 0px) {
+  .list-header-tabs-row {
+    padding-inline: 0.375rem;
+    gap: 0.25rem;
+  }
+
+  .list-header-tabs-row .tab-pill {
+    padding-inline: 0.375rem;
+    gap: 0.25rem;
+  }
+}
+
+@container item-list (max-width: 280px) {
+  .tab-label {
+    display: none;
+  }
+}
+
+@container item-list (max-width: 215px) {
+  .tab-count {
+    display: none;
+  }
+}
+</style>

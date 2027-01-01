@@ -11,16 +11,12 @@ export const executeSchema = {
   items: {
     type: 'object',
     additionalProperties: true,
-    required: ['number', 'action'],
+    required: ['action'],
     properties: {
       number: { type: 'number' },
       action: {
         type: 'string',
         enum: [...ACTION_INPUTS],
-      },
-      ifUnchangedSince: {
-        type: 'string',
-        format: 'date-time',
       },
       origin: {
         type: 'object',
@@ -40,6 +36,12 @@ export const executeSchema = {
       labels: {
         type: 'array',
         items: { type: 'string' },
+      },
+      name: { type: 'string' },
+      newName: { type: 'string' },
+      color: { type: 'string' },
+      description: {
+        anyOf: [{ type: 'string' }, { type: 'null' }],
       },
       assignees: {
         type: 'array',

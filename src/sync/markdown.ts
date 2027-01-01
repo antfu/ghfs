@@ -1,7 +1,12 @@
 import type { IssueKind, IssueState } from '../types'
-import type { ProviderReactions, ProviderReviewDecision } from '../types/provider'
+import type { ProviderReactions, ProviderReviewDecision, ProviderReviewerState } from '../types/provider'
 import { stringify } from 'yaml'
 import { normalizeReactions } from '../utils/reactions'
+
+export const MIRROR_DESCRIPTION_START = '<!-- ghfs:description:start -->'
+export const MIRROR_DESCRIPTION_END = '<!-- ghfs:description:end -->'
+export const MIRROR_COMMENTS_START = '<!-- ghfs:comments:start -->'
+export const MIRROR_COMMENTS_END = '<!-- ghfs:comments:end -->'
 
 export interface MarkdownComment {
   id: number
@@ -40,6 +45,7 @@ export interface MarkdownDocumentInput {
     mergeable?: boolean | null
     mergeableState?: string
     reviewDecision?: ProviderReviewDecision | null
+    reviewerStates?: ProviderReviewerState[]
   }
 }
 
@@ -83,6 +89,7 @@ export function renderIssueMarkdown(input: MarkdownDocumentInput): string {
     mergeable: input.pr?.mergeable,
     mergeable_state: input.pr?.mergeableState,
     review_decision: input.pr?.reviewDecision,
+    reviewer_states: input.pr?.reviewerStates,
   }
 
   const compactFrontmatter = Object.fromEntries(
@@ -104,7 +111,11 @@ export function renderIssueMarkdown(input: MarkdownDocumentInput): string {
     '',
     '## Description',
     '',
+    MIRROR_DESCRIPTION_START,
+    '',
     input.body?.trim() || '_No description._',
+    '',
+    MIRROR_DESCRIPTION_END,
   ]
   const bodyReactionsLine = formatReactionsLine(input.reactions)
   if (bodyReactionsLine) {
@@ -115,6 +126,8 @@ export function renderIssueMarkdown(input: MarkdownDocumentInput): string {
   sections.push('---')
   sections.push('')
   sections.push('## Comments')
+  sections.push('')
+  sections.push(MIRROR_COMMENTS_START)
   sections.push('')
 
   if (input.comments.length === 0) {
@@ -139,6 +152,7 @@ export function renderIssueMarkdown(input: MarkdownDocumentInput): string {
       sections.push('')
     }
   }
+  sections.push(MIRROR_COMMENTS_END)
 
   return [
     '---',

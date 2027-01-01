@@ -5,6 +5,7 @@ import { useHubState } from '../../composables/useHubState'
 import { useHubUiState } from '../../composables/useHubUiState'
 import { useOnlineState } from '../../composables/useOnlineState'
 import UiIconButton from '../ui/IconButton.vue'
+import UiKbd from '../ui/Kbd.vue'
 import UiModal from '../ui/Modal.vue'
 import UiWithCommand from '../ui/WithCommand.vue'
 import HubQueueList from './QueueList.vue'
@@ -43,7 +44,7 @@ async function confirmExecuteAll() {
   >
     <aside
       v-if="isHubMode && hubUi.queueDrawerOpen.value"
-      class="fixed top-18 right-4 bottom-4 w-[32rem] max-w-[calc(100vw-2rem)] panel-floating rounded-xl z-drawer-content flex flex-col overflow-hidden"
+      class="fixed top-18 right-4 bottom-4 w-[26rem] max-w-[calc(100vw-2rem)] panel-floating rounded-xl z-queue-drawer flex flex-col overflow-hidden"
       data-testid="hub-queue-drawer"
     >
       <header class="flex items-center gap-2 px-4 py-3 border-b border-base">
@@ -68,7 +69,7 @@ async function confirmExecuteAll() {
         <div class="text-xs color-muted flex-1">
           Each project's queue executes independently.
         </div>
-        <UiWithCommand v-slot="{ execute }" command="hub.execute-all">
+        <UiWithCommand v-slot="{ execute }" command="hub.execute-all" :show-kbd="false">
           <button
             type="button"
             class="btn-primary text-sm"
@@ -79,6 +80,7 @@ async function confirmExecuteAll() {
           >
             <span :class="hubQueue.executing.value === 'all' ? 'i-octicon-sync-16 animate-spin' : 'i-ph-play-duotone'" />
             <span>Execute all</span>
+            <UiKbd command="hub.execute-all" tone="muted" />
           </button>
         </UiWithCommand>
       </footer>

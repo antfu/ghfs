@@ -1,6 +1,6 @@
 import type { QueueState } from '../../server/types'
 import { defineRpcFunction } from 'devframe'
-import { buildQueueState } from '../../server/queue-builder'
+import { loadObservedQueueState } from '../../server/queue-reader'
 import { getProjectRegistry } from './utils'
 
 export const hubQueue = defineRpcFunction({
@@ -12,7 +12,7 @@ export const hubQueue = defineRpcFunction({
       handler: async () => {
         const out: { projectId: string, repo: string, queue: QueueState }[] = []
         for (const p of registry.listProjects()) {
-          const queue = await buildQueueState({
+          const queue = await loadObservedQueueState({
             storageDirAbsolute: p.storageDirAbsolute,
             executeFilePath: p.executeFilePath,
           })

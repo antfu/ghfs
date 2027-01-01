@@ -85,6 +85,6 @@ const chipClass = computed(() => {
     :class="isText ? 'inline-flex items-baseline gap-0.5 font-mono tabular-nums' : chipClass"
   >
     <span>{{ timeAgo[0] }}</span>
-    <span v-if="timeAgo[1]" class="text-[10px] op-fade">{{ timeAgo[1] }}</span>
+    <span v-if="timeAgo[1]" class="text-[0.625rem] op-fade">{{ timeAgo[1] }}</span>
   </span>
 </template>

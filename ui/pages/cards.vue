@@ -2,15 +2,25 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from '#imports'
 import { useDark } from '@vueuse/core'
+import {
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+} from 'reka-ui'
 import CardsActions from '../components/cards/Actions.vue'
 import CardsCommentDialog from '../components/cards/CommentDialog.vue'
 import CardsDone from '../components/cards/Done.vue'
 import CardsStack from '../components/cards/Stack.vue'
 import DisplayProjectIcon from '../components/display/ProjectIcon.vue'
+import PanelQueue from '../components/panel/Queue.vue'
 import UiIconButton from '../components/ui/IconButton.vue'
+import UiKbd from '../components/ui/Kbd.vue'
 import UiWithCommand from '../components/ui/WithCommand.vue'
-import { useAppState } from '../composables/useAppState'
+import { useActiveProjectId, useAppState } from '../composables/useAppState'
 import { useCardsMode } from '../composables/useCardsMode'
+import { useCommand } from '../composables/useCommands'
 import { useCurrentUser } from '../composables/useCurrentUser'
 import { useHubQueue } from '../composables/useHubQueue'
 import { useHubRecent } from '../composables/useHubRecent'
@@ -29,17 +39,54 @@ const cards = useCardsMode()
 const ui = useUiState()
 const hub = useHubState()
 const hubUi = useHubUiState()
+const isHubMode = computed(() => hub.capabilities.value?.mode === 'hub')
+
+// In single-project mode, bind the project synchronously before useAppState()
+// and useQueue() resolve their buckets. This matches the other single-project
+// views and keeps direct /cards reloads off the shared `__default__` bucket.
+const activeProjectId = useActiveProjectId()
+const singleProjectId = hub.projects.value[0]?.id
+if (!isHubMode.value && singleProjectId)
+  activeProjectId.value = singleProjectId
+
 const state = useAppState()
 const isDark = useDark()
-const { upCount } = useQueue()
+const { executableCount, unexecutableCount } = useQueue()
 const { totalCount: hubQueueTotal } = useHubQueue()
 const { currentUser } = useCurrentUser()
 const { ensureLoaded } = useProjectPayload()
+const settingsCommand = useCommand('settings.open')
+const themeCommand = useCommand('action.theme')
+const menuItemClass = 'flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md cursor-default select-none outline-none data-[highlighted]:bg-active data-[disabled]:op-50 data-[disabled]:pointer-events-none'
 
-const isHubMode = computed(() => hub.capabilities.value?.mode === 'hub')
-const queueBadge = computed(() => (isHubMode.value ? hubQueueTotal.value : upCount.value))
+function runSettings() {
+  if (settingsCommand.active.value)
+    void settingsCommand.command.value?.run()
+}
+
+function runTheme() {
+  if (themeCommand.active.value)
+    void themeCommand.command.value?.run()
+}
+
+// A direct reload lands here without the project view having fetched its
+// initial payload, so load the active project bucket ourselves.
+if (!isHubMode.value && singleProjectId)
+  ensureLoaded(singleProjectId)
+
+const queueBadge = computed(() => (isHubMode.value ? hubQueueTotal.value : executableCount.value))
+const queueBlockedBadge = computed(() => (isHubMode.value ? 0 : unexecutableCount.value))
 
 const currentCard = cards.currentCard
+watch(currentCard, (card) => {
+  if (!card || card.projectId === activeProjectId.value)
+    return
+  activeProjectId.value = card.projectId
+  const payload = useAppState(card.projectId).payload.value
+  if (payload)
+    ui.hydrate(card.projectId, payload.uiState)
+}, { immediate: true })
+
 const total = cards.total
 const progressIndex = computed(() => Math.min(cards.index.value + 1, total.value))
 const advancing = cards.advancing
@@ -150,77 +197,60 @@ async function doDismiss() {
 
 <template>
   <div class="cards-page h-screen w-full flex flex-col bg-secondary">
-    <header class="flex items-center gap-3 px-5 py-3 border-b border-base bg-base">
-      <UiWithCommand v-slot="{ execute }" command="cards.exit">
-        <button
-          type="button"
-          class="btn-action-sm"
-          title="Exit card pile"
+    <header class="cards-header flex items-center gap-2 px-5 py-3 border-b border-base bg-base">
+      <UiWithCommand v-slot="{ execute }" command="cards.exit" class="shrink-0">
+        <UiIconButton
+          icon="i-ph-arrow-left-duotone"
+          tooltip="Exit card pile"
           data-testid="cards-exit"
           @click="execute"
-        >
-          <span class="i-ph-arrow-left-duotone" />
-          Exit
-        </button>
+        />
       </UiWithCommand>
 
       <div class="h-6 border-l border-base mx-1 flex-none" />
 
-      <div class="flex items-center gap-2 text-sm" data-testid="cards-source-title">
-        <span class="i-ph-cards-three-duotone color-active" />
+      <div class="flex items-center gap-2 text-sm min-w-0 flex-1" data-testid="cards-source-title">
+        <span class="i-ph-cards-three-duotone color-active shrink-0" />
         <DisplayProjectIcon
           v-if="sourceProject"
           :project="sourceProject"
           :size="18"
+          class="shrink-0"
         />
-        <span class="font-medium">{{ sourceProject ? sourceProject.repo : sourceLabel }}</span>
-        <span v-if="kindSublabel" class="color-muted">· {{ kindSublabel }}</span>
+        <span class="font-medium truncate">{{ sourceProject ? sourceProject.repo : sourceLabel }}</span>
+        <span v-if="kindSublabel" class="color-muted truncate shrink-0 cards-kind-sublabel">· {{ kindSublabel }}</span>
       </div>
 
-      <div class="flex-1" />
-
-      <div v-if="!showDone && currentCard" class="flex items-center gap-2 text-sm color-muted">
+      <div v-if="!showDone && currentCard" class="flex items-center gap-2 text-sm color-muted shrink-0 whitespace-nowrap">
         <span class="font-mono tabular-nums">{{ progressIndex }} / {{ total }}</span>
       </div>
 
-      <UiWithCommand v-if="!showDone" v-slot="{ execute, disabled }" command="cards.previous">
-        <button
-          type="button"
-          class="btn-action-sm"
-          title="Previous card"
+      <UiWithCommand v-if="!showDone" v-slot="{ execute, disabled }" command="cards.previous" placement="badge" class="shrink-0">
+        <UiIconButton
+          icon="i-ph-skip-back-duotone"
+          tooltip="Previous card"
           data-testid="cards-previous"
           :disabled="disabled"
           @click="execute"
-        >
-          <span class="i-ph-skip-back-duotone" />
-          Previous
-        </button>
+        />
       </UiWithCommand>
 
-      <button
+      <UiIconButton
         v-if="total > 0"
-        type="button"
-        class="btn-action-sm"
-        title="Re-generate the pile with the same options"
+        icon="i-ph-arrow-clockwise-duotone"
+        tooltip="Restart pile"
         data-testid="cards-restart"
         @click="doRestart"
-      >
-        <span class="i-ph-arrow-clockwise-duotone" />
-        Restart pile
-      </button>
+      />
 
-      <UiWithCommand v-if="total > 0" v-slot="{ execute, disabled }" command="cards.dismiss">
-        <button
-          type="button"
-          class="btn-action-sm"
-          title="Discard this pile"
+      <UiWithCommand v-if="total > 0" v-slot="{ execute, disabled }" command="cards.dismiss" class="shrink-0">
+        <UiIconButton
+          icon="i-ph-trash-duotone"
+          tooltip="Discard this pile"
           data-testid="cards-dismiss"
           :disabled="disabled"
           @click="execute"
-        >
-          <span class="i-ph-trash-duotone" />
-          Discard pile
-        </button>
+        />
       </UiWithCommand>
 
       <div class="h-6 border-l border-base mx-1 flex-none" />
@@ -237,29 +267,79 @@ async function doDismiss() {
           <template #badge>
             <span
               v-if="queueBadge > 0"
-              class="absolute -top-1 -right-1 badge-color-green !px-1 !py-0 font-mono tabular-nums text-[10px] leading-none min-w-4 h-4 justify-center"
+              class="absolute -top-1 -right-1 badge-color-green !px-1 !py-0 font-mono tabular-nums text-[0.625rem] leading-none min-w-4 h-4 justify-center"
             >{{ queueBadge }}</span>
+            <span
+              v-if="queueBlockedBadge > 0"
+              class="absolute -top-1 -left-1 badge-color-red !px-1 !py-0 font-mono tabular-nums text-[0.625rem] leading-none min-w-4 h-4 justify-center"
+            >{{ queueBlockedBadge }}</span>
           </template>
         </UiIconButton>
       </UiWithCommand>
 
-      <UiWithCommand v-slot="{ execute, disabled }" command="settings.open" placement="badge">
-        <UiIconButton
-          icon="i-ph-gear-six-duotone"
-          tooltip="Settings"
-          data-testid="cards-settings"
-          :disabled="disabled"
-          @click="execute"
-        />
-      </UiWithCommand>
+      <span class="hidden md:inline-flex">
+        <UiWithCommand v-slot="{ execute, disabled }" command="settings.open" placement="badge">
+          <UiIconButton
+            icon="i-ph-gear-six-duotone"
+            tooltip="Settings"
+            data-testid="cards-settings"
+            :disabled="disabled"
+            @click="execute"
+          />
+        </UiWithCommand>
+      </span>
 
-      <UiWithCommand v-slot="{ execute }" command="action.theme" placement="badge">
-        <UiIconButton
-          :icon="isDark ? 'i-ph-sun-duotone' : 'i-ph-moon-duotone'"
-          :tooltip="isDark ? 'Light mode' : 'Dark mode'"
-          @click="execute"
-        />
-      </UiWithCommand>
+      <span class="hidden md:inline-flex">
+        <UiWithCommand v-slot="{ execute }" command="action.theme" placement="badge">
+          <UiIconButton
+            :icon="isDark ? 'i-ph-sun-duotone' : 'i-ph-moon-duotone'"
+            :tooltip="isDark ? 'Light mode' : 'Dark mode'"
+            @click="execute"
+          />
+        </UiWithCommand>
+      </span>
+
+      <DropdownMenuRoot>
+        <DropdownMenuTrigger as-child>
+          <UiIconButton
+            icon="i-ph-sliders-horizontal-bold"
+            aria-label="More actions"
+            v-tooltip="'More actions'"
+            data-testid="cards-more-actions"
+            class="md:hidden"
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuPortal>
+          <DropdownMenuContent
+            align="end"
+            :side-offset="6"
+            :collision-padding="8"
+            class="panel-floating z-dropdown min-w-48 rounded-lg p-1 shadow-lg outline-none"
+            data-testid="cards-more-actions-menu"
+          >
+            <DropdownMenuItem
+              :class="menuItemClass"
+              :disabled="!settingsCommand.active.value"
+              data-testid="cards-menu-settings"
+              @select="runSettings"
+            >
+              <span class="i-ph-gear-six-duotone text-sm shrink-0" />
+              <span class="flex-1">Settings</span>
+              <UiKbd command="settings.open" />
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              :class="menuItemClass"
+              :disabled="!themeCommand.active.value"
+              data-testid="cards-menu-theme"
+              @select="runTheme"
+            >
+              <span class="text-sm shrink-0" :class="isDark ? 'i-ph-sun-duotone' : 'i-ph-moon-duotone'" />
+              <span class="flex-1">{{ isDark ? 'Light mode' : 'Dark mode' }}</span>
+              <UiKbd command="action.theme" />
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenuPortal>
+      </DropdownMenuRoot>
     </header>
 
     <main class="flex-1 relative overflow-hidden">
@@ -308,8 +388,11 @@ async function doDismiss() {
       </template>
     </main>
 
+    <PanelQueue v-if="!isHubMode" />
+
     <CardsCommentDialog
       v-if="currentCard"
+      :key="currentCard.projectId"
       v-model:open="cards.commentDialogOpen.value"
       :project-id="currentCard.projectId"
       :item-number="currentCard.number"
@@ -329,5 +412,16 @@ async function doDismiss() {
 
 .dark .cards-page {
   background-image: radial-gradient(circle, rgb(220 220 220 / 0.08) 1px, transparent 1px);
+}
+
+.cards-header {
+  container-type: inline-size;
+  container-name: cards-header;
+}
+
+@container cards-header (max-width: 560px) {
+  .cards-kind-sublabel {
+    display: none;
+  }
 }
 </style>
