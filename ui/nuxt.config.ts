@@ -5,7 +5,6 @@ import { nosticsStrip } from '@nostics/unplugin/strip-transform'
 import { dirname, resolve } from 'pathe'
 
 const rootDir = dirname(fileURLToPath(import.meta.url))
-const isDev = process.env.NODE_ENV !== 'production'
 
 export default defineNuxtConfig({
   modules: [
@@ -35,7 +34,7 @@ export default defineNuxtConfig({
     head: {
       title: 'ghfs',
       link: [
-        { rel: 'icon', href: isDev ? '/favicon.svg' : './favicon.svg', type: 'image/svg+xml' },
+        { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
       ],
     },
   },
